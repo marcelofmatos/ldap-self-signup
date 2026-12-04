@@ -60,6 +60,15 @@ def test_aprovar_cria_conta_e_envia_link(amb):
     assert "aprovar" in [a["acao"] for a in auditoria(amb.banco)]
 
 
+def test_aprovar_uid_com_ponto(amb):
+    sid = _pendente(amb)
+    _login(amb)
+    r = amb.client.post(f"/admin/solicitacao/{sid}/aprovar", data={"organizacao": "CLIENTE-A", "uid": "maria.souza"})
+    assert r.status_code == 302
+    assert amb.dir.contas["maria.souza"]["cpf"] == "52998224725"
+    assert amb.banco.obter(sid)["uid_final"] == "maria.souza"
+
+
 def test_aprovar_email_traz_links_do_cliente(amb):
     s = amb.app.extensions["signup"]
     s.tema.dados["links"] = {"Chat": "https://chat.x"}

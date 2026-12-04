@@ -166,6 +166,11 @@ def test_admin_uids_por_env(tmp_path):
     assert cfg.admin_group_dn == ""
 
 
+def test_admin_uids_com_ponto(tmp_path):
+    cfg = carregar_config(_env(tmp_path, ADMIN_UIDS="marcelo.matos,a.maestro"))
+    assert cfg.admin_uids == ("marcelo.matos", "a.maestro")
+
+
 def test_admin_uids_por_env_invalido(tmp_path):
     with pytest.raises(ErroConfig, match="x!"):
         carregar_config(_env(tmp_path, ADMIN_UIDS="beltrano,x!"))

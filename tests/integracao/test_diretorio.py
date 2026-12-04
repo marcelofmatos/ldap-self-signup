@@ -46,6 +46,16 @@ def test_criar_conta_no_padrao(ldap):
     assert "mariasouza" in _membros(ldap.con)
 
 
+def test_criar_conta_uid_com_ponto(ldap):
+    d = Diretorio(ldap.cfg)
+    d.criar_conta(uid="maria.souza", nome="Maria da Silva Souza", cpf="52998224725",
+                  mail="maria@teste.local", telefone="+5511912345678", org="CLIENTE-A")
+    e = _entrada(ldap.con, "maria.souza")
+    assert e["uid"] == ["maria.souza"] and e["homeDirectory"] == ["/home/maria.souza"]
+    assert "maria.souza" in _membros(ldap.con)
+    assert d.conflitos("maria.souza", "00000000000", "outro@teste.local")["uid"] == ["maria.souza"]
+
+
 def test_criar_conta_com_memberuid_ja_presente(ldap):
     ldap.con.modify("cn=Usuario,ou=Groups,dc=exemplo,dc=org",
                     {"memberUid": [(MODIFY_ADD, ["mariasouza"])]})

@@ -85,10 +85,23 @@ def test_derivar_nomes_apostrofo_e_hifen():
     assert contas.derivar_nomes("Ana D'Ávila Costa-Lima")["uid"] == "analima"
 
 
-@pytest.mark.parametrize("uid", ["ab", "1maria", "Maria", "maria.souza", "a" * 33, "maria\n"])
+@pytest.mark.parametrize("uid", ["ab", "1maria", "Maria", "a" * 33, "maria\n", ".maria", "maria.", "maria..souza",
+                                 "maria.Souza", "maria-souza"])
 def test_validar_uid_rejeita(uid):
     with pytest.raises(DadosInvalidos):
         contas.validar_uid(uid)
+
+
+@pytest.mark.parametrize("uid", ["maria", "maria2", "maria.souza", "a.maestro", "joao.p.silva", "a.b",
+                                 "a" + "b.c" * 10 + "d"])
+def test_validar_uid_aceita_pontos_internos(uid):
+    assert contas.validar_uid(uid) == uid
+
+
+def test_validar_uid_com_ponto_vai_ate_32():
+    assert contas.validar_uid("a." + "b" * 30) == "a." + "b" * 30
+    with pytest.raises(DadosInvalidos):
+        contas.validar_uid("a." + "b" * 31)
 
 
 def test_validar_org():

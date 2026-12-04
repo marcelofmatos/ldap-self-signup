@@ -355,6 +355,9 @@ itálico. Placeholders:
 
 ## Comportamentos do fluxo
 
+- **Formato do uid** (aprovação, convites, lote e `[admins].uids`): 3 a 32 caracteres, minúsculas e dígitos,
+  começando por letra, com **pontos internos** permitidos desde a v0.15 (`maria.souza`, `a.maestro`; nunca no início,
+  no fim ou dois seguidos). O uid sugerido continua sem ponto (`mariasouza`) e o admin pode trocá-lo.
 - A aprovação reivindica a solicitação de forma atômica (status `aprovando`), evitando aprovação dupla. A rejeição também
   é atômica: só rejeita o que ainda está `pendente`.
 - A lista `/admin/` mostra todas as solicitações, 25 por página, com busca por trecho em todos os campos (`?q=`, CPF

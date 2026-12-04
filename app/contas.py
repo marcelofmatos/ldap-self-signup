@@ -9,7 +9,8 @@ from datetime import date
 SHADOW = {"shadowMin": "1", "shadowMax": "1825", "shadowWarning": "10", "shadowInactive": "10"}
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _NOME_RE = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿ' -]+$")
-_UID_RE = re.compile(r"^[a-z][a-z0-9]{2,31}$")
+# Pontos só entre letras/dígitos (nome.sobrenome); 3 a 32 caracteres no total.
+_UID_RE = re.compile(r"^(?=.{3,32}$)[a-z][a-z0-9]*(?:\.[a-z0-9]+)*$")
 _ORG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{1,63}$")
 
 
@@ -124,7 +125,8 @@ def campos_alterados(conta: dict, dados: dict) -> list[str]:
 
 def validar_uid(uid: str) -> str:
     if not _UID_RE.fullmatch(uid):
-        raise DadosInvalidos("Usuário inválido: 3 a 32 caracteres, minúsculas e dígitos, começando por letra.")
+        raise DadosInvalidos("Usuário inválido: 3 a 32 caracteres, minúsculas, dígitos e pontos internos "
+                             "(ex.: maria.souza), começando por letra.")
     return uid
 
 
