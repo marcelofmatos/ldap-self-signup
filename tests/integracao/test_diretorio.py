@@ -1,6 +1,6 @@
 import dataclasses
 
-from ldap3 import MODIFY_ADD, NONE, Connection, Server
+from ldap3 import MODIFY_ADD, MODIFY_REPLACE, NONE, Connection, Server
 from ldap3.core.exceptions import LDAPException
 
 import pytest
@@ -313,3 +313,63 @@ def test_atualizar_dados_com_org_nao_mexe_em_grupo_nem_senha(ldap):
                       telefone="+5511912345678", org="CLIENTE-B")
     assert _entrada(ldap.con, "mariasouza")["userPassword"] == antes
     assert "mariasouza" in _membros(ldap.con)
+
+
+from app.diretorio import ErroGrupo
+
+
+def test_editar_conta_so_mexe_no_pedido(ldap):
+    ldap.con.modify(f"uid=antigo,{USERS}", {"description": [(MODIFY_REPLACE, ["Bolsista", "CPF: 11144477735"])],
+                                            "telephoneNumber": [(MODIFY_REPLACE, ["+5595991112222"])]})
+    Diretorio(ldap.cfg).editar_conta("antigo", nome="Antonio Carlos Pereira", cpf="52998224725")
+    e = _entrada(ldap.con, "antigo")
+    assert e["cn"] == ["Antonio Pereira"] and e["sn"] == ["Pereira"] and e["givenName"] == ["Antonio"]
+    assert e["gecos"] == ["Antonio Pereira"]
+    assert sorted(e["description"]) == ["Bolsista", "CPF: 52998224725"]
+    assert e["mail"] == ["antigo@teste.local"] and e["ou"] == ["CLIENTE-A"]
+    assert e["telephoneNumber"] == ["+5595991112222"]
+
+
+def test_editar_conta_remove_cpf_e_telefone_e_troca_mail_e_cliente(ldap):
+    ldap.con.modify(f"uid=antigo,{USERS}", {"telephoneNumber": [(MODIFY_REPLACE, ["+5595991112222"])]})
+    Diretorio(ldap.cfg).editar_conta("antigo", cpf="", telefone="", mail="novo@teste.local", org="CLIENTE-B")
+    e = _entrada(ldap.con, "antigo")
+    assert "description" not in e and "telephoneNumber" not in e
+    assert e["mail"] == ["novo@teste.local"] and e["ou"] == ["CLIENTE-B"] and e["o"] == ["CLIENTE-B"]
+
+
+def test_editar_conta_inexistente(ldap):
+    with pytest.raises(ErroDiretorio):
+        Diretorio(ldap.cfg).editar_conta("ninguem", telefone="")
+
+
+def test_uids_por_cpf(ldap):
+    d = Diretorio(ldap.cfg)
+    assert d.uids_por_cpf("11144477735") == ["antigo"]
+    assert d.uids_por_cpf("52998224725") == []
+
+
+def test_grupos_disponiveis_e_da_conta(ldap):
+    d = Diretorio(ldap.cfg)
+    assert [g["cn"] for g in d.grupos_disponiveis()] == ["Cadastro Admins", "equipe", "Usuario"]
+    assert all(g["dn"].lower().endswith(GRUPOS.lower()) for g in d.grupos_disponiveis())
+    assert {dn.lower() for dn in d.grupos_dn_de("chefe")} == \
+           {f"cn=usuario,{GRUPOS}".lower(), f"cn=cadastro admins,{GRUPOS}".lower()}
+
+
+def test_definir_grupos_inclui_remove_e_e_idempotente(ldap):
+    d = Diretorio(ldap.cfg)
+    equipe, usuario = f"cn=equipe,{GRUPOS}", f"cn=Usuario,{GRUPOS}"
+    d.definir_grupos("antigo", {equipe}, {usuario})
+    assert "antigo" in _membros_de(ldap.con, "equipe") and "antigo" not in _membros(ldap.con)
+    d.definir_grupos("antigo", {equipe}, {usuario})  # já estava assim: sem erro
+    assert "antigo" in _membros_de(ldap.con, "equipe")
+
+
+def test_definir_grupos_falha_informa_grupo_e_aplicados(ldap):
+    d = Diretorio(ldap.cfg)
+    equipe, inexistente = f"cn=equipe,{GRUPOS}", f"cn=zz,{GRUPOS}"
+    with pytest.raises(ErroGrupo) as exc:
+        d.definir_grupos("antigo", {equipe, inexistente}, set())
+    assert exc.value.grupo == inexistente and exc.value.aplicados == [("+", equipe)]
+    assert "antigo" in _membros_de(ldap.con, "equipe")  # o que já foi aplicado fica

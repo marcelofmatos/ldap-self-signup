@@ -5,7 +5,7 @@ from datetime import date
 
 from ldap3 import BASE, MODIFY_ADD, MODIFY_DELETE, MODIFY_REPLACE, NONE, SUBTREE, Connection, Server
 from ldap3.core.exceptions import (LDAPAttributeOrValueExistsResult, LDAPBindError, LDAPException,
-                                 LDAPInvalidCredentialsResult)
+                                 LDAPInvalidCredentialsResult, LDAPNoSuchAttributeResult)
 from ldap3.utils.conv import escape_filter_chars as esc
 from ldap3.utils.dn import escape_rdn, to_dn
 
@@ -17,6 +17,14 @@ _LOCK_CRIACAO = threading.Lock()
 
 class ErroDiretorio(Exception):
     pass
+
+
+class ErroGrupo(ErroDiretorio):
+    """Falha ao mudar um grupo: `grupo` (DN, ou None se a conexão falhou) e `aplicados` [(+/-, DN)] até ali."""
+
+    def __init__(self, grupo: str | None, mensagem: str, aplicados: list):
+        super().__init__(mensagem)
+        self.grupo, self.aplicados = grupo, aplicados
 
 
 def _v(attrs: dict, chave: str) -> str:
@@ -108,7 +116,7 @@ class Diretorio:
 
     def grupos_de(self, uid: str) -> list[str]:
         """cn dos posixGroups em que o uid é memberUid, em ordem alfabética."""
-        base_grupos = ",".join(to_dn(self.cfg.ldap_default_group_dn)[1:])
+        base_grupos = self._base_grupos()
         try:
             with self._con() as con:
                 grupos = self._paginada(con, base_grupos, f"(&(objectClass=posixGroup)(memberUid={esc(uid)}))",
@@ -226,6 +234,82 @@ class Diretorio:
                 con.modify(achados[0][0], {"mail": [(MODIFY_REPLACE, [email])]})
         except LDAPException as e:
             raise ErroDiretorio(str(e)) from e
+
+    def editar_conta(self, uid: str, *, nome: str | None = None, cpf: str | None = None,
+                     telefone: str | None = None, mail: str | None = None, org: str | None = None) -> None:
+        """Grava só os atributos informados (None = não mexe). cpf/telefone vazios removem o valor;
+        a description mantém as linhas que não são o CPF."""
+        mudancas = {}
+        if nome is not None:
+            n = contas.derivar_nomes(nome)
+            mudancas.update(cn=[(MODIFY_REPLACE, [n["cn"]])], sn=[(MODIFY_REPLACE, [n["sn"]])],
+                            givenName=[(MODIFY_REPLACE, [n["given_name"]])], gecos=[(MODIFY_REPLACE, [n["cn"]])])
+        if telefone is not None:
+            mudancas["telephoneNumber"] = [(MODIFY_REPLACE, [telefone] if telefone else [])]
+        if mail is not None:
+            mudancas["mail"] = [(MODIFY_REPLACE, [mail])]
+        if org is not None:
+            mudancas["ou"] = [(MODIFY_REPLACE, [org])]
+            mudancas["o"] = [(MODIFY_REPLACE, [org])]
+        try:
+            with self._con() as con:
+                achados = self._buscar(con, f"(uid={esc(uid)})", ["description"])
+                if len(achados) != 1:
+                    raise ErroDiretorio(f"conta {uid} não encontrada")
+                dn, attrs = achados[0]
+                if cpf is not None:
+                    descricoes = [d for d in _lista(attrs, "description") if not d.startswith("CPF:")]
+                    mudancas["description"] = [(MODIFY_REPLACE, descricoes + ([f"CPF: {cpf}"] if cpf else []))]
+                if mudancas:
+                    con.modify(dn, mudancas)
+        except LDAPException as e:
+            raise ErroDiretorio(str(e)) from e
+
+    def uids_por_cpf(self, cpf: str) -> list[str]:
+        try:
+            with self._con() as con:
+                return [_v(a, "uid") for _, a in self._buscar(con, f"(description=CPF: {esc(cpf)})", ["uid"])]
+        except LDAPException as e:
+            raise ErroDiretorio(str(e)) from e
+
+    def _base_grupos(self) -> str:
+        return ",".join(to_dn(self.cfg.ldap_default_group_dn)[1:])
+
+    def _grupos(self, filtro: str) -> list[dict]:
+        try:
+            with self._con() as con:
+                achados = con.extend.standard.paged_search(self._base_grupos(), filtro, SUBTREE, attributes=["cn"],
+                                                           paged_size=500, generator=False)
+        except LDAPException as e:
+            raise ErroDiretorio(str(e)) from e
+        return [{"dn": e["dn"], "cn": _v(e["attributes"], "cn")} for e in achados if e.get("type") == "searchResEntry"]
+
+    def grupos_disponiveis(self) -> list[dict]:
+        """{"dn", "cn"} de cada posixGroup da OU de grupos (pai do grupo padrão), por cn."""
+        return sorted(self._grupos("(objectClass=posixGroup)"), key=lambda g: g["cn"].lower())
+
+    def grupos_dn_de(self, uid: str) -> set[str]:
+        """DNs dos posixGroups em que o uid é memberUid."""
+        return {g["dn"] for g in self._grupos(f"(&(objectClass=posixGroup)(memberUid={esc(uid)}))")}
+
+    def definir_grupos(self, uid: str, adicionar, remover) -> None:
+        """Inclui/remove o memberUid grupo a grupo (inclusões e depois remoções, em ordem de DN).
+        Já estar como pedido não é erro; outra falha para tudo e levanta ErroGrupo (sem desfazer)."""
+        aplicados = []
+        try:
+            with self._con() as con:
+                for sinal, dn in [*(("+", d) for d in sorted(adicionar)), *(("-", d) for d in sorted(remover))]:
+                    try:
+                        con.modify(dn, {"memberUid": [(MODIFY_ADD if sinal == "+" else MODIFY_DELETE, [uid])]})
+                    except (LDAPAttributeOrValueExistsResult, LDAPNoSuchAttributeResult):
+                        pass  # já estava como pedido
+                    except LDAPException as e:
+                        raise ErroGrupo(dn, str(e), aplicados) from e
+                    aplicados.append((sinal, dn))
+        except ErroGrupo:
+            raise
+        except LDAPException as e:
+            raise ErroGrupo(None, str(e), aplicados) from e
 
     def criar_conta(self, *, uid: str, nome: str, cpf: str, mail: str, telefone: str, org: str,
                     hoje: date | None = None, perfil: Perfil | None = None) -> int:

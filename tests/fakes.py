@@ -8,7 +8,7 @@ from pathlib import Path
 from app import contas
 from app.config import Config
 from app.correio import ErroEnvio
-from app.diretorio import ErroDiretorio
+from app.diretorio import ErroDiretorio, ErroGrupo
 
 
 def config_teste(tmp_path: Path, **over) -> Config:
@@ -38,6 +38,11 @@ class FakeDiretorio:
         self.admins = {"chefe": "Chefe#123"}
         self.falhar = False
         self.falhar_criacao = False
+        # posixGroups da OU de grupos (DN → cn); contas[uid]["grupos"] guarda os cn
+        self.grupos_ldap = {"cn=Usuario,ou=Groups,dc=exemplo,dc=org": "Usuario",
+                            "cn=equipe,ou=Groups,dc=exemplo,dc=org": "equipe",
+                            "cn=suporte,ou=Groups,dc=exemplo,dc=org": "suporte"}
+        self.falhar_grupo = None  # DN que falha em definir_grupos
 
     def _checar(self):
         if self.falhar:
@@ -100,6 +105,46 @@ class FakeDiretorio:
         if uid not in self.contas:
             raise ErroDiretorio(f"conta {uid} não encontrada")
         self.contas[uid]["mail"] = email
+
+    def editar_conta(self, uid, *, nome=None, cpf=None, telefone=None, mail=None, org=None):
+        self._checar()
+        if self.falhar_criacao:
+            raise ErroDiretorio("ldap fora do ar")
+        if uid not in self.contas:
+            raise ErroDiretorio(f"conta {uid} não encontrada")
+        c = self.contas[uid]
+        if nome is not None:
+            c["cn"] = contas.derivar_nomes(nome)["cn"]
+        for chave, valor in (("cpf", cpf), ("telefone", telefone), ("mail", mail), ("ou", org)):
+            if valor is not None:
+                c[chave] = valor
+
+    def uids_por_cpf(self, cpf):
+        self._checar()
+        return [u for u, c in sorted(self.contas.items()) if c["cpf"] == cpf]
+
+    def grupos_disponiveis(self):
+        self._checar()
+        return sorted(({"dn": d, "cn": c} for d, c in self.grupos_ldap.items()), key=lambda g: g["cn"].lower())
+
+    def grupos_dn_de(self, uid):
+        self._checar()
+        cns = set(self.contas.get(uid, {}).get("grupos", []))
+        return {d for d, c in self.grupos_ldap.items() if c in cns}
+
+    def definir_grupos(self, uid, adicionar, remover):
+        self._checar()
+        grupos = self.contas[uid].setdefault("grupos", [])
+        aplicados = []
+        for sinal, dn in [*(("+", d) for d in sorted(adicionar)), *(("-", d) for d in sorted(remover))]:
+            if dn == self.falhar_grupo:
+                raise ErroGrupo(dn, "sem permissão", aplicados)
+            cn = self.grupos_ldap[dn]
+            if sinal == "+" and cn not in grupos:
+                grupos.append(cn)
+            if sinal == "-" and cn in grupos:
+                grupos.remove(cn)
+            aplicados.append((sinal, dn))
 
     def criar_conta(self, *, uid, nome, cpf, mail, telefone, org, hoje=None, perfil=None):
         self._checar()
