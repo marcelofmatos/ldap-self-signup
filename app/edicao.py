@@ -35,7 +35,7 @@ def mudancas(conta: dict, form, orgs: list[str]) -> tuple[dict, dict]:
     mud, erros = {}, {}
 
     nome = " ".join(form.get("nome", "").split())
-    if nome != conta["cn"]:
+    if nome != " ".join(conta["cn"].split()):
         try:
             nome = contas.validar_nome(nome)
             if contas.derivar_nomes(nome)["cn"] != conta["cn"]:
@@ -43,22 +43,23 @@ def mudancas(conta: dict, form, orgs: list[str]) -> tuple[dict, dict]:
         except DadosInvalidos as e:
             erros["nome"] = str(e)
 
-    cpf = re.sub(r"\D", "", form.get("cpf", ""))
-    if cpf != conta["cpf"]:
+    bruto = form.get("cpf", "").strip()
+    cpf = re.sub(r"\D", "", bruto)
+    if cpf != conta["cpf"] or (bruto and not cpf):
         try:
-            mud["cpf"] = contas.validar_cpf(cpf) if cpf else ""
+            mud["cpf"] = contas.validar_cpf(bruto) if bruto else ""
         except DadosInvalidos as e:
             erros["cpf"] = str(e)
 
     telefone = form.get("telefone", "").strip()
-    if telefone != conta["telefone"] and not _equivale(contas.normalizar_telefone, telefone, conta["telefone"]):
+    if telefone != conta["telefone"].strip() and not _equivale(contas.normalizar_telefone, telefone, conta["telefone"]):
         try:
             mud["telefone"] = contas.normalizar_telefone(telefone) if telefone else ""
         except DadosInvalidos as e:
             erros["telefone"] = str(e)
 
     email = form.get("email", "").strip().lower()
-    if email != (conta["mail"] or "").lower():
+    if email != conta["mail"].strip().lower():
         try:
             mud["mail"] = contas.validar_email(email)
         except DadosInvalidos as e:
@@ -88,7 +89,7 @@ def grupos(atuais: set, disponiveis: set, marcados: list) -> tuple[set, set]:
 def resumo(mud: dict, adicionados, removidos, cn_de: dict) -> str:
     """Detalhe da auditoria: nomes dos campos e grupos (+cn/-cn), nunca os valores."""
     partes = [rotulo for chave, rotulo in _CAMPOS if chave in mud]
-    g = [f"+{cn_de.get(d, d)}" for d in sorted(adicionados)] + [f"-{cn_de.get(d, d)}" for d in sorted(removidos)]
+    g = [f"+{cn_de[d]}" for d in sorted(adicionados)] + [f"-{cn_de.get(d, d)}" for d in sorted(removidos)]
     if g:
         partes.append("grupos " + " ".join(g))
     return ", ".join(partes)

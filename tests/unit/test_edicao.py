@@ -62,6 +62,24 @@ def test_campos_legados_fora_do_formato_nao_travam_outro_campo():
     assert edicao.mudancas(legado, form, ORGS) == ({"nome": "Maria Lima"}, {})
 
 
+def test_legado_com_espacos_e_fora_do_formato_ecoado_nao_muda():
+    legado = dict(CONTA, cn="Maria  Souza (TI)", telefone=" 3623-0000", mail=" X@Y.org ")
+    form = _form(nome="Maria  Souza (TI)", telefone=" 3623-0000", email=" X@Y.org ")
+    assert edicao.mudancas(legado, form, ORGS) == ({}, {})
+
+
+def test_cliente_novo_vazio_e_erro_e_igual_ao_atual_nao_muda():
+    _, erros = edicao.mudancas(CONTA, _form(organizacao="__nova__", organizacao_nova="", confirmar_nova="sim"), ORGS)
+    assert "organizacao" in erros
+    assert edicao.mudancas(CONTA, _form(organizacao="__nova__", organizacao_nova="CLIENTE-A", confirmar_nova="sim"),
+                           ORGS) == ({}, {})
+
+
+def test_cpf_texto_com_cpf_existente_e_erro_nao_remocao():
+    mud, erros = edicao.mudancas(CONTA, _form(cpf="não tem"), ORGS)
+    assert "cpf" in erros and "cpf" not in mud
+
+
 def test_cliente_existente_e_novo():
     assert edicao.mudancas(CONTA, _form(organizacao="CLIENTE-B"), ORGS) == ({"org": "CLIENTE-B"}, {})
     _, erros = edicao.mudancas(CONTA, _form(organizacao="__nova__", organizacao_nova="CLIENTE-C"), ORGS)
