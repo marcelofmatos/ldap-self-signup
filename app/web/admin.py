@@ -571,10 +571,10 @@ def email_da_conta(uid):
     return redirect(url_for("admin.conta", uid=uid) + "#email")
 
 
-def _tela_editar(conta: dict, grupos: list, orgs: list, valores: dict, conta_admin: bool, erros: dict | None = None,
+def _tela_editar(conta: dict, grupos: list, orgs: list, valores: dict, erros: dict | None = None,
                  erro: str | None = None, status: int = 200):
     return render_template("admin/conta_editar.html", conta=conta, grupos=grupos, orgs=orgs, valores=valores,
-                           conta_admin=conta_admin, erros=erros or {}, erro=erro), status
+                           erros=erros or {}, erro=erro), status
 
 
 @bp.route("/contas/<uid>/editar", methods=["GET", "POST"])
@@ -588,18 +588,17 @@ def editar_conta(uid):
         grupos = s.diretorio.grupos_disponiveis()
         atuais = s.diretorio.grupos_dn_de(uid)
         orgs = s.diretorio.organizacoes()
-        conta_admin = s.diretorio.e_admin(uid)
         cn_de = {g["dn"]: g["cn"] for g in grupos}
         if request.method == "GET":
             valores = dict(nome=conta["cn"], cpf=conta["cpf"], telefone=conta["telefone"], email=conta["mail"],
                            organizacao=conta["ou"], organizacao_nova="", grupos=atuais)
-            return _tela_editar(conta, grupos, orgs, valores, conta_admin)
+            return _tela_editar(conta, grupos, orgs, valores)
         valores = dict(nome=request.form.get("nome", ""), cpf=request.form.get("cpf", ""),
                        telefone=request.form.get("telefone", ""), email=request.form.get("email", ""),
                        organizacao=request.form.get("organizacao", ""),
                        organizacao_nova=request.form.get("organizacao_nova", ""),
                        grupos=set(request.form.getlist("grupos")))
-        tela = functools.partial(_tela_editar, conta, grupos, orgs, valores, conta_admin)
+        tela = functools.partial(_tela_editar, conta, grupos, orgs, valores)
         mud, erros = edicao.mudancas(conta, request.form, orgs)
         try:
             adicionar, remover = edicao.grupos(atuais, set(cn_de), request.form.getlist("grupos"))
@@ -610,8 +609,6 @@ def editar_conta(uid):
         if not mud and not adicionar and not remover:
             flash("Nada mudou.")
             return redirect(url_for("admin.conta", uid=uid))
-        if "mail" in mud and conta_admin:
-            return tela(erro="Conta de administrador: troque o e-mail pela troca com confirmação.", status=403)
         if mud.get("cpf"):
             outras = [u for u in s.diretorio.uids_por_cpf(mud["cpf"]) if u != uid]
             if outras:
@@ -624,14 +621,15 @@ def editar_conta(uid):
         return _ldap_fora(e)
 
     admin, agora = session["admin"], s.agora()
-    try:
-        s.diretorio.editar_conta(uid, **mud)
-    except ErroDiretorio as e:
-        s.banco.auditar(admin, "erro_ldap", uid, f"editar conta: {e}", agora)
-        return _ldap_fora(e)
-    if "mail" in mud:
-        s.banco.remover_email_pendente(uid)
-        s.banco.invalidar_tokens(tokens.DEFINIR_EMAIL, uid, agora)
+    if mud:
+        try:
+            s.diretorio.editar_conta(uid, **mud)
+        except ErroDiretorio as e:
+            s.banco.auditar(admin, "erro_ldap", uid, f"editar conta: {e}", agora)
+            return _ldap_fora(e)
+        if "mail" in mud:
+            s.banco.remover_email_pendente(uid)
+            s.banco.invalidar_tokens(tokens.DEFINIR_EMAIL, uid, agora)
     try:
         s.diretorio.definir_grupos(uid, adicionar, remover)
     except ErroGrupo as e:

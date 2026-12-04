@@ -106,14 +106,14 @@ def test_email_direto_cancela_troca_pendente(amb):
     assert a["detalhe"] == "email" and "nova@exemplo.org" not in a["detalhe"]
 
 
-def test_conta_admin_nao_troca_email_direto(amb):
+def test_conta_admin_troca_email_e_telefone_direto(amb):
     _maria(amb, uid="chefe", cn="Chefe Teste", mail="chefe@exemplo.org")
     r = _post(amb, uid="chefe", email="outro@exemplo.org", telefone="95 99111-2222")
-    assert r.status_code == 403 and "troca com confirmação" in r.text
+    assert r.status_code == 302
     c = amb.dir.contas["chefe"]
-    assert c["mail"] == "chefe@exemplo.org" and c["telefone"] == "+5511912345678"
-    assert _post(amb, uid="chefe", telefone="95 99111-2222").status_code == 302
-    assert amb.dir.contas["chefe"]["telefone"] == "+5595991112222"
+    assert (c["mail"], c["telefone"]) == ("outro@exemplo.org", "+5595991112222")
+    [a] = _editadas(amb)
+    assert a["detalhe"] == "telefone, email"
 
 
 def test_grupos_inclui_e_remove(amb):
@@ -148,4 +148,36 @@ def test_ldap_fora_nos_atributos(amb):
     amb.dir.falhar_criacao = True
     r = _post(amb, telefone="95 99111-2222")
     assert r.status_code == 503 and _editadas(amb) == []
+    assert any(a["acao"] == "erro_ldap" for a in auditoria(amb.banco))
+
+
+def test_so_grupos_nao_chama_editar_conta(amb):
+    _maria(amb)
+    amb.dir.falhar_criacao = True
+    r = _post(amb, grupos=[USUARIO, EQUIPE])
+    assert r.status_code == 302
+    assert sorted(amb.dir.contas["maria"]["grupos"]) == ["Usuario", "equipe"]
+    assert [a["detalhe"] for a in _editadas(amb)] == ["grupos +equipe"]
+
+
+def test_ldap_fora_nas_checagens(amb):
+    _maria(amb)
+    amb.dir.falhar = True
+    r = _post(amb, telefone="95 99111-2222")
+    assert r.status_code == 503
+    assert [a for a in auditoria(amb.banco) if a["acao"] in ("conta_editada", "erro_ldap")] == []
+
+
+def test_erro_grupo_sem_grupo(amb, monkeypatch):
+    from app.diretorio import ErroGrupo
+
+    _maria(amb)
+
+    def falha(uid, adicionar, remover):
+        raise ErroGrupo(None, "ldap fora do ar", [])
+
+    monkeypatch.setattr(amb.dir, "definir_grupos", falha)
+    r = _post(amb, grupos=[USUARIO, EQUIPE])
+    assert r.status_code == 503 and "Falha no grupo —" in r.text
+    assert _editadas(amb) == []
     assert any(a["acao"] == "erro_ldap" for a in auditoria(amb.banco))
