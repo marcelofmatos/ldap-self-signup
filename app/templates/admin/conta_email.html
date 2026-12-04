@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block largura %}largo{% endblock %}
 {% block abas %}{% include "admin/_nav.html" %}{% endblock %}
 {% block conteudo %}
 <h1>{% if conta.mail %}Alterar e-mail{% else %}Informar e-mail{% endif %} <span class="id-badge">{{ conta.uid }}</span></h1>

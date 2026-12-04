@@ -194,3 +194,10 @@ def test_so_atributos_nao_chama_definir_grupos(amb, monkeypatch):
     monkeypatch.setattr(amb.dir, "definir_grupos", falha)
     assert _post(amb, telefone="95 99111-2222").status_code == 302
     assert amb.dir.contas["maria"]["telefone"] == "+5595991112222"
+
+
+def test_telas_da_conta_usam_layout_largo(amb):
+    # Abas do painel só cabem numa linha no layout largo, como nas demais telas do admin.
+    _maria(amb)
+    for url in ("/admin/contas/maria/editar", "/admin/contas/maria/email"):
+        assert '<main class="largo">' in amb.client.get(url).text, url
