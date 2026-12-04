@@ -376,7 +376,7 @@ itálico. Placeholders:
   perfil sumiu da configuração vai para `pendente` ("campos: perfil indisponível") para o admin escolher.
 - Cliente (`ou`) desconhecido exige a confirmação "cliente novo". Conflito de uid bloqueia, conflito de CPF/e-mail exige confirmar "é outra pessoa".
 - Falha ao avisar a rejeição por e-mail é exibida no painel. Falha ao enviar o link após criar a conta deixa `link_enviado=false` e habilita "reenviar link".
-- `memberUid` antigo no grupo padrão é tolerado ao criar a conta.
+- `memberUid` antigo nos grupos da conta (grupo padrão ou grupos do perfil) é tolerado ao criar a conta.
 - Confirmação de e-mail é GET (página) + POST (botão), protegendo o token de pré-carregamento de links.
 
 ### Atualizar conta existente
