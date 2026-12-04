@@ -116,6 +116,8 @@ def _rdns(dn: str) -> list[str]:
 def _perfis_do_arquivo(caminho: Path, brutos, base: str, grupo_padrao: str) -> tuple[Perfil, ...]:
     if not isinstance(brutos, list) or not all(isinstance(p, dict) for p in brutos):
         raise ErroConfig(f"{caminho}: perfis deve ser uma lista de tabelas ([[perfis]])")
+    if not brutos:
+        return ()
     base_rdns = _rdns(base)
     pai_grupos = _rdns(grupo_padrao)[1:]
     perfis: list[Perfil] = []

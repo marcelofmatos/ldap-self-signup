@@ -429,3 +429,11 @@ def test_perfis_nao_e_lista_de_tabelas(tmp_path):
         carregar_config(_env_com_toml(tmp_path, 'perfis = ["a"]\n' + TOML_OK))
     with pytest.raises(ErroConfig, match="perfis deve ser uma lista de tabelas"):
         carregar_config(_env_com_toml(tmp_path, TOML_OK + "\n[perfis]\nid = 'a'\n"))
+
+
+def test_perfil_grupos_um_valido_e_um_com_outro_pai(tmp_path):
+    texto = TOML_OK + PERFIL_EQUIPE.replace(
+        'grupos = ["cn=equipe,ou=Groups,dc=arquivo"]',
+        'grupos = ["cn=equipe,ou=Groups,dc=arquivo", "cn=x,ou=Outros,dc=arquivo"]')
+    with pytest.raises(ErroConfig, match="mesmo pai de contas.grupo_padrao"):
+        carregar_config(_env_com_toml(tmp_path, texto))
