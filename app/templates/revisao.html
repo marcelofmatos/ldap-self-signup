@@ -7,6 +7,7 @@
   <tr><th>E-mail</th><td>{{ dados.email }}</td></tr>
   <tr><th>Telefone</th><td>{{ dados.telefone|telefone }}</td></tr>
   <tr><th>Justificativa</th><td>{{ dados.justificativa }}</td></tr>
+  {% if vinculo %}<tr><th>Vínculo</th><td>{{ vinculo }}</td></tr>{% endif %}
 </table>
 <div class="aviso">{{ privacidade|safe }}</div>
 <form method="post" action="{{ url_for('publico.confirmar') }}">

@@ -12,6 +12,16 @@
   <input id="{{ campo }}" name="{{ campo }}" type="{{ tipo }}" value="{{ form.get(campo, '') }}" required>
   {% if erros[campo] %}<p class="erro">{{ erros[campo] }}</p>{% endif %}
   {% endfor %}
+  {% if perfis|length >= 2 %}
+  <label for="perfil">Vínculo</label>
+  <select id="perfil" name="perfil" required>
+    <option value="">Escolha o vínculo…</option>
+    {% for p in perfis %}
+    <option value="{{ p.id }}" {% if form.get('perfil') == p.id %}selected{% endif %}>{{ p.rotulo }}</option>
+    {% endfor %}
+  </select>
+  {% if erros.perfil %}<p class="erro">{{ erros.perfil }}</p>{% endif %}
+  {% endif %}
   <label for="justificativa">Por que precisa de acesso / quem indicou</label>
   <textarea id="justificativa" name="justificativa" rows="4" required>{{ form.get('justificativa', '') }}</textarea>
   {% if erros.justificativa %}<p class="erro">{{ erros.justificativa }}</p>{% endif %}

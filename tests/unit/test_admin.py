@@ -10,6 +10,7 @@ def _pendente(amb):
     _solicitar(amb)
     amb.client.post(amb.correio.caminho_do_link())  # confirmação de e-mail é por POST
     [sol] = amb.banco.buscar("", "pendente", 1)
+    amb.banco.atualizar(sol["id"], perfil=None)  # os testes de perfil partem de uma solicitação sem vínculo
     return sol["id"]
 
 

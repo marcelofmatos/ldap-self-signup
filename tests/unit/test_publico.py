@@ -11,6 +11,8 @@ def _pacote(html: str) -> str:
 
 
 def _solicitar(amb, form=FORM, consentir=True):
+    if len(amb.cfg.perfis) >= 2:
+        form = {"perfil": amb.cfg.perfis[0].id, **form}
     r = amb.client.post("/cadastro", data=form)
     assert r.status_code == 200, r.text
     dados = {"pacote": _pacote(r.text)}
@@ -231,3 +233,82 @@ def test_inicio_tem_atalhos_em_badge(amb):
     atalhos = amb.client.get("/").text.split('<p class="badges">', 1)[1].split("</p>", 1)[0]
     assert '<a class="badge" href="/entrar">Entrar</a>' in atalhos
     assert '<a class="badge" href="/esqueci-senha">Esqueci minha senha</a>' in atalhos
+
+
+# --- perfis de cadastro (campo Vínculo) ---
+
+def _amb_um_perfil(tmp_path):
+    from types import SimpleNamespace
+
+    from app import create_app
+    from app.config import Perfil
+    from tests.fakes import FakeCorreio, FakeDiretorio, Relogio, config_teste, template_teste
+    template_teste(tmp_path)
+    cfg = config_teste(tmp_path, perfis=(Perfil("equipe", "Equipe", "ou=Equipe,dc=exemplo,dc=org", ()),))
+    app = create_app(cfg, diretorio=FakeDiretorio(), correio=FakeCorreio(), relogio=Relogio(), testing=True)
+    return SimpleNamespace(app=app, client=app.test_client(), banco=app.extensions["signup"].banco)
+
+
+def _perfil_gravado(amb):
+    [sol] = amb.banco.buscar("", "aguardando_confirmacao", 1)
+    return sol["perfil"]
+
+
+def test_sem_perfis_formulario_sem_vinculo(amb):
+    assert 'name="perfil"' not in amb.client.get("/cadastro").text
+
+
+def test_sem_perfis_ignora_campo_perfil_avulso(amb):
+    r = _solicitar(amb, {**FORM, "perfil": "equipe"})
+    assert r.status_code == 200
+    assert _perfil_gravado(amb) is None
+    assert "Vínculo" not in amb.client.post("/cadastro", data={**FORM, "perfil": "equipe"}).text
+
+
+def test_dois_perfis_formulario_mostra_select(amb_perfis):
+    html = amb_perfis.client.get("/cadastro").text
+    assert 'name="perfil"' in html and "Escolha o vínculo" in html
+    assert ">Equipe<" in html and ">Cliente<" in html
+
+
+def test_dois_perfis_sem_escolha_volta_com_erro(amb_perfis):
+    r = amb_perfis.client.post("/cadastro", data=FORM)
+    assert r.status_code == 400 and "vínculo" in r.text.lower() and "Maria da Silva Souza" in r.text
+    assert amb_perfis.banco.buscar("", "aguardando_confirmacao", 1) == []
+
+
+def test_dois_perfis_id_invalido_volta_com_erro(amb_perfis):
+    r = amb_perfis.client.post("/cadastro", data={**FORM, "perfil": "hacker"})
+    assert r.status_code == 400 and 'name="perfil"' in r.text
+    assert amb_perfis.banco.buscar("", "aguardando_confirmacao", 1) == []
+
+
+def test_dois_perfis_erro_mantem_selecao_em_outro_campo(amb_perfis):
+    r = amb_perfis.client.post("/cadastro", data={**FORM, "cpf": "123", "perfil": "cliente"})
+    assert r.status_code == 400 and "CPF inválido" in r.text
+    assert re.search(r'<option value="cliente"\s+selected', r.text)
+
+
+def test_dois_perfis_valido_revisao_e_confirmacao(amb_perfis):
+    r = amb_perfis.client.post("/cadastro", data={**FORM, "perfil": "cliente"})
+    assert r.status_code == 200 and "Vínculo" in r.text and "Cliente" in r.text
+    amb_perfis.client.post("/confirmar", data={"pacote": _pacote(r.text), "consentimento": "sim"})
+    assert _perfil_gravado(amb_perfis) == "cliente"
+
+
+def test_um_perfil_e_implicito(tmp_path):
+    amb = _amb_um_perfil(tmp_path)
+    assert 'name="perfil"' not in amb.client.get("/cadastro").text
+    r = amb.client.post("/cadastro", data=FORM)
+    assert r.status_code == 200 and "Vínculo" not in r.text
+    amb.client.post("/confirmar", data={"pacote": _pacote(r.text), "consentimento": "sim"})
+    assert _perfil_gravado(amb) == "equipe"
+
+
+def test_perfil_removido_entre_revisao_e_confirmacao(amb_perfis):
+    r = amb_perfis.client.post("/cadastro", data={**FORM, "perfil": "cliente"})
+    sinal = amb_perfis.app.extensions["signup"]
+    object.__setattr__(sinal.cfg, "perfis", sinal.cfg.perfis[:1])
+    r = amb_perfis.client.post("/confirmar", data={"pacote": _pacote(r.text), "consentimento": "sim"})
+    assert r.status_code == 400 and "expirou" in r.text
+    assert amb_perfis.banco.buscar("", "aguardando_confirmacao", 1) == []
