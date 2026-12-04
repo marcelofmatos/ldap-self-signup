@@ -349,3 +349,83 @@ def test_convite_ttl_dias(tmp_path):
 def test_convite_ttl_dias_invalido(tmp_path, valor):
     with pytest.raises(ErroConfig, match="CONVITE_TTL_DIAS"):
         carregar_config(_env(tmp_path, CONVITE_TTL_DIAS=valor))
+
+
+PERFIL_EQUIPE = """
+[[perfis]]
+id = "equipe"
+rotulo = "Equipe"
+base = "ou=pop,ou=Users,dc=arquivo"
+grupos = ["cn=equipe,ou=Groups,dc=arquivo"]
+"""
+
+PERFIL_CLIENTE = """
+[[perfis]]
+id = "cliente"
+rotulo = "Cliente"
+base = "ou=clientes,ou=Users,dc=arquivo"
+"""
+
+
+def test_sem_perfis_config_identica(tmp_path):
+    assert carregar_config(_env_com_toml(tmp_path)).perfis == ()
+    assert carregar_config(_env(tmp_path)).perfis == ()
+
+
+def test_perfis_validos_com_e_sem_grupos(tmp_path):
+    cfg = carregar_config(_env_com_toml(tmp_path, TOML_OK + PERFIL_EQUIPE + PERFIL_CLIENTE))
+    assert cfg.perfis == (
+        config.Perfil("equipe", "Equipe", "ou=pop,ou=Users,dc=arquivo", ("cn=equipe,ou=Groups,dc=arquivo",)),
+        config.Perfil("cliente", "Cliente", "ou=clientes,ou=Users,dc=arquivo",
+                      ("cn=Usuario,ou=Groups,dc=arquivo",)),
+    )
+
+
+def test_perfil_por_id(tmp_path):
+    cfg = carregar_config(_env_com_toml(tmp_path, TOML_OK + PERFIL_EQUIPE))
+    assert cfg.perfil("equipe").rotulo == "Equipe"
+    assert cfg.perfil("outro") is None
+    assert carregar_config(_env(tmp_path)).perfil("equipe") is None
+
+
+def test_perfil_base_igual_ou_com_caixa_e_espacos(tmp_path):
+    for base in ("ou=Users,dc=arquivo", "OU=pop , ou=users,DC=arquivo", " ou=pop,ou=Users, dc=arquivo "):
+        texto = TOML_OK + PERFIL_EQUIPE.replace("ou=pop,ou=Users,dc=arquivo", base)
+        assert carregar_config(_env_com_toml(tmp_path, texto)).perfis[0].base == base.strip()
+
+
+@pytest.mark.parametrize("de,para,msg", [
+    ('id = "equipe"', 'id = "Equipe 1"', "id inválido"),
+    ('id = "equipe"', 'id = ""', "id inválido"),
+    ('id = "equipe"\n', "", "perfis.id"),
+    ('rotulo = "Equipe"\n', "", "perfis.rotulo"),
+    ('rotulo = "Equipe"', 'rotulo = "  "', "perfis.rotulo"),
+    ('rotulo = "Equipe"', "rotulo = 3", "perfis.rotulo deve ser texto"),
+    ('base = "ou=pop,ou=Users,dc=arquivo"\n', "", "perfis.base"),
+    ('base = "ou=pop,ou=Users,dc=arquivo"', 'base = "ou=pop,dc=outro"', "fora de contas.base"),
+    ('base = "ou=pop,ou=Users,dc=arquivo"', 'base = "dc=arquivo"', "fora de contas.base"),
+    ('rotulo = "Equipe"', 'rotulo = "Equipe"\nfoo = 1', "chave desconhecida: perfis.foo"),
+    ('grupos = ["cn=equipe,ou=Groups,dc=arquivo"]', 'grupos = "cn=equipe,ou=Groups,dc=arquivo"',
+     "grupos deve ser uma lista de textos"),
+    ('grupos = ["cn=equipe,ou=Groups,dc=arquivo"]', "grupos = [1]", "grupos deve ser uma lista de textos"),
+    ('grupos = ["cn=equipe,ou=Groups,dc=arquivo"]', "grupos = []", "grupos não pode ser vazio"),
+    ('grupos = ["cn=equipe,ou=Groups,dc=arquivo"]', 'grupos = [" "]', "grupos não pode ter texto vazio"),
+    ("ou=Groups,dc=arquivo\"]", "ou=Outros,dc=arquivo\"]", "mesmo pai de contas.grupo_padrao"),
+])
+def test_perfil_invalido(tmp_path, de, para, msg):
+    assert de in PERFIL_EQUIPE
+    texto = TOML_OK + PERFIL_EQUIPE.replace(de, para)
+    with pytest.raises(ErroConfig, match=msg):
+        carregar_config(_env_com_toml(tmp_path, texto))
+
+
+def test_perfil_id_duplicado(tmp_path):
+    with pytest.raises(ErroConfig, match="id duplicado: equipe"):
+        carregar_config(_env_com_toml(tmp_path, TOML_OK + PERFIL_EQUIPE + PERFIL_EQUIPE))
+
+
+def test_perfis_nao_e_lista_de_tabelas(tmp_path):
+    with pytest.raises(ErroConfig, match="perfis deve ser uma lista de tabelas"):
+        carregar_config(_env_com_toml(tmp_path, 'perfis = ["a"]\n' + TOML_OK))
+    with pytest.raises(ErroConfig, match="perfis deve ser uma lista de tabelas"):
+        carregar_config(_env_com_toml(tmp_path, TOML_OK + "\n[perfis]\nid = 'a'\n"))

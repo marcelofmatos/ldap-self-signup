@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ldap3.utils.dn import to_dn
+
 from . import contas
 
 log = logging.getLogger("ldap-self-signup")
@@ -24,6 +26,14 @@ def parse_limite(texto: str) -> tuple[int, int]:
     if not m:
         raise ErroConfig(f"limite inválido: {texto!r} (ex.: 5/hora, 10/15min)")
     return int(m[1]), int(m[2] or 1) * _UNIDADES[m[3]]
+
+
+@dataclass(frozen=True)
+class Perfil:
+    id: str
+    rotulo: str
+    base: str
+    grupos: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -55,6 +65,10 @@ class Config:
     admin_group_dn: str = ""
     admin_uids: tuple[str, ...] = ()
     timezone_exibicao: str = "America/Sao_Paulo"
+    perfis: tuple[Perfil, ...] = ()
+
+    def perfil(self, id: str) -> Perfil | None:
+        return next((p for p in self.perfis if p.id == id), None)
 
 
 LDAP_CONFIG_PADRAO = Path("/config/ldap.toml")
@@ -92,6 +106,63 @@ def _uids(valores, origem: str) -> tuple[str, ...]:
     return tuple(uids)
 
 
+_CHAVES_PERFIL = {"id", "rotulo", "base", "grupos"}
+
+
+def _rdns(dn: str) -> list[str]:
+    return [re.sub(r"\s*=\s*", "=", rdn.strip()).lower() for rdn in to_dn(dn)]
+
+
+def _perfis_do_arquivo(caminho: Path, brutos, base: str, grupo_padrao: str) -> tuple[Perfil, ...]:
+    if not isinstance(brutos, list) or not all(isinstance(p, dict) for p in brutos):
+        raise ErroConfig(f"{caminho}: perfis deve ser uma lista de tabelas ([[perfis]])")
+    base_rdns = _rdns(base)
+    pai_grupos = _rdns(grupo_padrao)[1:]
+    perfis: list[Perfil] = []
+    for bruto in brutos:
+        for chave in bruto.keys() - _CHAVES_PERFIL:
+            raise ErroConfig(f"{caminho}: chave desconhecida: perfis.{chave}")
+
+        def texto(chave: str) -> str:
+            valor = bruto.get(chave, "")
+            if not isinstance(valor, str):
+                raise ErroConfig(f"{caminho}: perfis.{chave} deve ser texto")
+            valor = valor.strip()
+            if not valor:
+                raise ErroConfig(f"{caminho}: chave obrigatória ausente: perfis.{chave}")
+            return valor
+
+        if "id" not in bruto:
+            raise ErroConfig(f"{caminho}: chave obrigatória ausente: perfis.id")
+        id_ = bruto["id"]
+        if not isinstance(id_, str) or not re.fullmatch(r"[a-z0-9_-]+", id_):
+            raise ErroConfig(f"{caminho}: perfis.id inválido: {id_!r} (use a-z, 0-9, _ e -)")
+        if any(p.id == id_ for p in perfis):
+            raise ErroConfig(f"{caminho}: perfis.id duplicado: {id_}")
+        rotulo = texto("rotulo")
+        base_perfil = texto("base")
+        rdns = _rdns(base_perfil)
+        if rdns[-len(base_rdns):] != base_rdns:
+            raise ErroConfig(f"{caminho}: perfis.base de {id_} fora de contas.base: {base_perfil}")
+        grupos = bruto.get("grupos")
+        if grupos is None:
+            grupos_perfil = (grupo_padrao,)
+        else:
+            if not isinstance(grupos, list) or not all(isinstance(g, str) for g in grupos):
+                raise ErroConfig(f"{caminho}: perfis.grupos deve ser uma lista de textos")
+            if not grupos:
+                raise ErroConfig(f"{caminho}: perfis.grupos não pode ser vazio (omita para usar o grupo_padrao)")
+            grupos_perfil = tuple(g.strip() for g in grupos)
+            if not all(grupos_perfil):
+                raise ErroConfig(f"{caminho}: perfis.grupos não pode ter texto vazio")
+            for g in grupos_perfil:
+                if _rdns(g)[1:] != pai_grupos:
+                    raise ErroConfig(f"{caminho}: perfis.grupos de {id_} deve ter o mesmo pai de "
+                                     f"contas.grupo_padrao: {g}")
+        perfis.append(Perfil(id_, rotulo, base_perfil, grupos_perfil))
+    return tuple(perfis)
+
+
 _ESQUEMA_TOML = {
     "servidor": {"url", "bind_dn", "bind_pw_file"},
     "contas": {"base", "grupo_padrao", "gid_padrao"},
@@ -106,6 +177,7 @@ def _ldap_do_arquivo(caminho: Path) -> dict:
         raise ErroConfig(f"{caminho}: TOML inválido: {e}") from e
     if "bind_pw" in dados or any(isinstance(v, dict) and "bind_pw" in v for v in dados.values()):
         raise ErroConfig("senha não pode ficar no ldap.toml; use bind_pw_file")
+    perfis_brutos = dados.pop("perfis", [])
     for secao, valores in dados.items():
         if not isinstance(valores, dict):
             raise ErroConfig(f"{caminho}: chave desconhecida: {secao}")
@@ -132,15 +204,18 @@ def _ldap_do_arquivo(caminho: Path) -> dict:
     uids = dados.get("admins", {}).get("uids", [])
     if not isinstance(uids, list) or not all(isinstance(u, str) for u in uids):
         raise ErroConfig(f"{caminho}: admins.uids deve ser uma lista de textos")
+    base = texto("contas", "base")
+    grupo_padrao = texto("contas", "grupo_padrao")
     return dict(
         ldap_url=texto("servidor", "url"),
         ldap_bind_dn=texto("servidor", "bind_dn"),
         ldap_bind_pw=senha,
-        ldap_users_base=texto("contas", "base"),
-        ldap_default_group_dn=texto("contas", "grupo_padrao"),
+        ldap_users_base=base,
+        ldap_default_group_dn=grupo_padrao,
         ldap_default_gid=gid,
         admin_group_dn=texto("admins", "grupo", obrigatorio=False),
         admin_uids=_uids(uids, f"{caminho}: admins.uids"),
+        perfis=_perfis_do_arquivo(caminho, perfis_brutos, base, grupo_padrao),
     )
 
 

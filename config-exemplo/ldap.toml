@@ -17,3 +17,13 @@ gid_padrao = 10000
 # Lista fixa: garante o acesso de um administrador mesmo se o grupo for alterado.
 uids = ["admin"]
 grupo = "cn=Admins,ou=Groups,dc=exemplo,dc=org"
+
+# Perfis de cadastro (opcional). Sem [[perfis]] todas as contas vão para contas.base e grupo_padrao.
+# Com perfis, quem cadastra (ou o convite) escolhe um deles: a conta é criada em "base" (igual a
+# contas.base ou dentro dela) e entra em "grupos" (opcional, substitui grupo_padrao; devem ficar
+# na mesma OU de grupo_padrao).
+# [[perfis]]
+# id = "equipe"                 # [a-z0-9_-]+, único
+# rotulo = "Equipe"             # texto exibido
+# base = "ou=equipe,ou=Users,dc=exemplo,dc=org"
+# grupos = ["cn=Equipe,ou=Groups,dc=exemplo,dc=org"]
