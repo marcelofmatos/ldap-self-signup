@@ -68,6 +68,8 @@ def mudancas(conta: dict, form, orgs: list[str]) -> tuple[dict, dict]:
     org = form.get("organizacao", "")
     if org != conta["ou"]:
         try:
+            if not org and conta["ou"]:
+                raise DadosInvalidos("Escolha o cliente.")
             org = escolher_org(form, orgs)
             if org != conta["ou"]:
                 mud["org"] = org

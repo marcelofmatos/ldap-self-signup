@@ -84,6 +84,8 @@ def test_cliente_existente_e_novo():
     assert edicao.mudancas(CONTA, _form(organizacao="CLIENTE-B"), ORGS) == ({"org": "CLIENTE-B"}, {})
     _, erros = edicao.mudancas(CONTA, _form(organizacao="__nova__", organizacao_nova="CLIENTE-C"), ORGS)
     assert erros == {"organizacao": "Confirme a criação do cliente novo."}
+    _, erros = edicao.mudancas(CONTA, _form(organizacao=""), ORGS)
+    assert erros == {"organizacao": "Escolha o cliente."}
     mud, _ = edicao.mudancas(CONTA, _form(organizacao="__nova__", organizacao_nova="CLIENTE-C", confirmar_nova="sim"),
                              ORGS)
     assert mud == {"org": "CLIENTE-C"}

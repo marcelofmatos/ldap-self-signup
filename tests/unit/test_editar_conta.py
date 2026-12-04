@@ -181,3 +181,16 @@ def test_erro_grupo_sem_grupo(amb, monkeypatch):
     assert r.status_code == 503 and "Falha no grupo —" in r.text
     assert _editadas(amb) == []
     assert any(a["acao"] == "erro_ldap" for a in auditoria(amb.banco))
+
+
+def test_so_atributos_nao_chama_definir_grupos(amb, monkeypatch):
+    from app.diretorio import ErroGrupo
+
+    _maria(amb)
+
+    def falha(uid, adicionar, remover):
+        raise ErroGrupo(None, "x", [])
+
+    monkeypatch.setattr(amb.dir, "definir_grupos", falha)
+    assert _post(amb, telefone="95 99111-2222").status_code == 302
+    assert amb.dir.contas["maria"]["telefone"] == "+5595991112222"

@@ -585,6 +585,7 @@ def editar_conta(uid):
         conta = s.diretorio.obter_conta(uid)
         if conta is None:
             abort(404)
+        uid = conta["uid"]
         grupos = s.diretorio.grupos_disponiveis()
         atuais = s.diretorio.grupos_dn_de(uid)
         orgs = s.diretorio.organizacoes()
@@ -630,18 +631,19 @@ def editar_conta(uid):
         if "mail" in mud:
             s.banco.remover_email_pendente(uid)
             s.banco.invalidar_tokens(tokens.DEFINIR_EMAIL, uid, agora)
-    try:
-        s.diretorio.definir_grupos(uid, adicionar, remover)
-    except ErroGrupo as e:
-        feitos_add = {dn for sinal, dn in e.aplicados if sinal == "+"}
-        feitos_rem = {dn for sinal, dn in e.aplicados if sinal == "-"}
-        detalhe = edicao.resumo(mud, feitos_add, feitos_rem, cn_de)
-        if detalhe:
-            s.banco.auditar(admin, "conta_editada", uid, detalhe, agora)
-        nome_grupo = cn_de.get(e.grupo, e.grupo or "—")
-        s.banco.auditar(admin, "erro_ldap", uid, f"grupo {nome_grupo}: {e}", agora)
-        log.error("erro no LDAP ao mudar o grupo %s de %s: %s", nome_grupo, uid, e)
-        return tela(erro=f"Falha no grupo {nome_grupo}: {e}. O que veio antes foi gravado.", status=503)
+    if adicionar or remover:
+        try:
+            s.diretorio.definir_grupos(uid, adicionar, remover)
+        except ErroGrupo as e:
+            feitos_add = {dn for sinal, dn in e.aplicados if sinal == "+"}
+            feitos_rem = {dn for sinal, dn in e.aplicados if sinal == "-"}
+            detalhe = edicao.resumo(mud, feitos_add, feitos_rem, cn_de)
+            if detalhe:
+                s.banco.auditar(admin, "conta_editada", uid, detalhe, agora)
+            nome_grupo = cn_de.get(e.grupo, e.grupo or "—")
+            s.banco.auditar(admin, "erro_ldap", uid, f"grupo {nome_grupo}: {e}", agora)
+            log.error("erro no LDAP ao mudar o grupo %s de %s: %s", nome_grupo, uid, e)
+            return tela(erro=f"Falha no grupo {nome_grupo}: {e}. O que veio antes foi gravado.", status=503)
     detalhe = edicao.resumo(mud, adicionar, remover, cn_de)
     s.banco.auditar(admin, "conta_editada", uid, detalhe, agora)
     flash(f"Conta {uid} atualizada: {detalhe}.")
