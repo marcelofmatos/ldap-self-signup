@@ -17,9 +17,13 @@ def _entrada(con, uid):
     return con.entries[0].entry_attributes_as_dict
 
 
-def _membros(con):
-    con.search("cn=Usuario,ou=Groups,dc=exemplo,dc=org", "(objectClass=*)", attributes=["memberUid"])
+def _membros_de(con, cn):
+    con.search(f"cn={cn},{GRUPOS}", "(objectClass=*)", attributes=["memberUid"])
     return set(con.entries[0].entry_attributes_as_dict.get("memberUid", []))
+
+
+def _membros(con):
+    return _membros_de(con, "Usuario")
 
 
 def _bind_ok(url, dn, senha):
@@ -60,11 +64,6 @@ def test_criar_conta_desfaz_se_grupo_falha(ldap):
     assert ldap.con.entries == []
 
 
-def _membros_de(con, cn):
-    con.search(f"cn={cn},{GRUPOS}", "(objectClass=*)", attributes=["memberUid"])
-    return set(con.entries[0].entry_attributes_as_dict.get("memberUid", []))
-
-
 def _criar_maria(cfg, perfil):
     return Diretorio(cfg).criar_conta(
         uid="mariasouza", nome="Maria da Silva Souza", cpf="52998224725", mail="maria@teste.local",
@@ -74,8 +73,6 @@ def _criar_maria(cfg, perfil):
 def test_criar_conta_com_perfil_no_galho_e_nos_grupos(ldap):
     perfil = Perfil("pop", "PoP", f"ou=pop,{USERS}", (f"cn=equipe,{GRUPOS}", f"cn=Usuario,{GRUPOS}"))
     _criar_maria(ldap.cfg, perfil)
-    ldap.con.search(f"uid=mariasouza,ou=pop,{USERS}", "(objectClass=*)", attributes=["uid"])
-    assert len(ldap.con.entries) == 1
     ldap.con.search(USERS, "(uid=mariasouza)", attributes=["uid"])
     assert [e.entry_dn for e in ldap.con.entries] == [f"uid=mariasouza,ou=pop,{USERS}"]
     assert "mariasouza" in _membros_de(ldap.con, "equipe")

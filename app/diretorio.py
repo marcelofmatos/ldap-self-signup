@@ -258,9 +258,11 @@ class Diretorio:
                             except LDAPAttributeOrValueExistsResult:
                                 pass  # memberUid antigo no grupo: a conta já é membro
                     except LDAPException:
-                        for grupo in adicionados:
-                            con.modify(grupo, {"memberUid": [(MODIFY_DELETE, [uid])]})
-                        con.delete(dn)
+                        try:
+                            for grupo in adicionados:
+                                con.modify(grupo, {"memberUid": [(MODIFY_DELETE, [uid])]})
+                        finally:
+                            con.delete(dn)
                         raise
                     return uid_number
             except LDAPException as e:
