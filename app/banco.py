@@ -159,7 +159,7 @@ class Banco:
         return row["id"] if row else None
 
     def criar_alteracao(self, dados: dict, *, uid: str, organizacao: str, consentimento: dict,
-                        aguardando: bool = False, perfil: str | None = None) -> int:
+                        aguardando: bool = False) -> int:
         """Correção de dados de uma conta existente; expira a alteração anterior ainda não decidida da conta.
         aguardando=True: e-mail novo, só vira pendente depois de confirmado."""
         t = iso(consentimento["agora"])
@@ -169,9 +169,9 @@ class Banco:
                         "AND status IN ('pendente','aguardando_confirmacao')", (uid,))
             cur = con.execute(
                 "INSERT INTO solicitacoes (nome, cpf, email, telefone, justificativa, ip, user_agent, status,"
-                " uid_sugerido, organizacao, criado_em, origem, perfil) VALUES (?,?,?,?,?,?,?,?,?,?,?,'alteracao',?)",
+                " uid_sugerido, organizacao, criado_em, origem) VALUES (?,?,?,?,?,?,?,?,?,?,?,'alteracao')",
                 (dados["nome"], dados["cpf"], dados["email"], dados["telefone"], dados["justificativa"],
-                 consentimento["ip"], consentimento["user_agent"], status, uid, organizacao, t, perfil))
+                 consentimento["ip"], consentimento["user_agent"], status, uid, organizacao, t))
             sid = cur.lastrowid
             self._inserir_consentimento(con, sid, **consentimento)
         return sid

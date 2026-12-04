@@ -607,3 +607,24 @@ def test_perfil_solicitado_que_nao_existe_mais_nao_vem_selecionado(amb_perfis):
     r = amb.client.get(f"/admin/solicitacao/{sid}")
     assert " selected" not in r.text.split('name="perfil"')[1].split("</select>")[0]
     assert "extinto" in r.text  # o id aparece nos dados da solicitação
+
+
+def test_lista_mostra_rotulo_do_perfil_ou_o_id_se_nao_configurado(amb_perfis):
+    amb = amb_perfis
+    sid = _pendente(amb)
+    _login(amb)
+    amb.banco.atualizar(sid, perfil="equipe")
+    assert ">Equipe</span>" in amb.client.get("/admin/").text
+    amb.banco.atualizar(sid, perfil="extinto")
+    r = amb.client.get("/admin/")
+    assert r.status_code == 200 and ">extinto</span>" in r.text
+
+
+def test_detalhe_aprovada_mostra_rotulo_do_perfil_ou_o_id(amb_perfis):
+    amb = amb_perfis
+    sid = _pendente(amb)
+    _login(amb)
+    _aprovar_com(amb, sid, perfil="equipe")
+    assert "CLIENTE-A · Equipe · por chefe" in amb.client.get(f"/admin/solicitacao/{sid}").text
+    amb.banco.atualizar(sid, perfil="extinto")
+    assert "CLIENTE-A · extinto · por chefe" in amb.client.get(f"/admin/solicitacao/{sid}").text

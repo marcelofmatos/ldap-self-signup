@@ -144,7 +144,7 @@ def lista():
     solicitacoes = s.banco.buscar(q, None if status == "todos" else status, pagina, POR_PAGINA)
     return render_template("admin/lista.html", solicitacoes=solicitacoes, total=total, q=q, status=status,
                            pagina=pagina, paginas=paginas, rotulos=STATUS, contagens=contagens,
-                           rotulos_perfis={p.id: p.rotulo for p in s.cfg.perfis})
+                           rotulos_perfis=_rotulos_perfis(s))
 
 
 def _carregar(sid: int) -> dict:
@@ -178,6 +178,10 @@ def _email_novo(conta: dict, sol: dict) -> bool:
     return (conta.get("mail") or "").lower() != sol["email"].lower()
 
 
+def _rotulos_perfis(s) -> dict[str, str]:
+    return {p.id: p.rotulo for p in s.cfg.perfis}
+
+
 def _detalhe(sol: dict, erro: str | None = None, status: int = 200):
     s = svc()
     conflitos, orgs, atual, existentes = SEM_CONFLITOS, [], None, []
@@ -202,6 +206,7 @@ def _detalhe(sol: dict, erro: str | None = None, status: int = 200):
     cliente_existente = sol["organizacao"] or (oferecidas[0]["conta"]["ou"] if oferecidas else "")
     perfil_escolhido = sol["perfil"] if s.cfg.perfil(sol["perfil"] or "") else ""
     return render_template("admin/detalhe.html", sol=sol, org_nova=org_nova, perfis=s.cfg.perfis,
+                           rotulos_perfis=_rotulos_perfis(s),
                            perfil_escolhido=perfil_escolhido, conflitos=conflitos, orgs=orgs, atual=atual,
                            alterados=alterados, existentes=existentes, oferecidas=oferecidas,
                            cliente_existente=cliente_existente,
