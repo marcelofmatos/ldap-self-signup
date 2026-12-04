@@ -156,6 +156,51 @@ grupo = ""                                    # opcional: memberUid deste grupo 
   arquivo de senha vazio impedem a app de subir.
 - Mudar o arquivo exige recriar o container (lido na partida).
 
+#### Perfis de cadastro (`[[perfis]]`, opcional, v0.14)
+
+Permitem que a mesma instância cadastre públicos diferentes (ex.: equipe, clientes, operadoras), cada um num ramo do
+LDAP e com seus grupos. Existem **só no `ldap.toml`** (a configuração por variáveis de ambiente não tem perfis).
+Exemplo baseado no PoP-RR (as OUs `clientes` e `operadoras` e os grupos são ilustrativos):
+
+```toml
+[contas]
+base = "ou=Usuarios,dc=pop-rr,dc=rnp,dc=br"
+grupo_padrao = "cn=equipe,ou=Grupos,dc=pop-rr,dc=rnp,dc=br"
+
+[[perfis]]
+id = "equipe"
+rotulo = "Equipe do PoP"
+base = "ou=pop,ou=Usuarios,dc=pop-rr,dc=rnp,dc=br"
+grupos = ["cn=equipe,ou=Grupos,dc=pop-rr,dc=rnp,dc=br"]
+
+[[perfis]]
+id = "cliente"                                 # exemplo: ajuste ao seu diretório
+rotulo = "Cliente"
+base = "ou=clientes,ou=Usuarios,dc=pop-rr,dc=rnp,dc=br"
+grupos = ["cn=clientes,ou=Grupos,dc=pop-rr,dc=rnp,dc=br"]
+
+[[perfis]]
+id = "operadora"                               # exemplo: ajuste ao seu diretório
+rotulo = "Operadora"
+base = "ou=operadoras,ou=Usuarios,dc=pop-rr,dc=rnp,dc=br"
+grupos = ["cn=operadoras,ou=Grupos,dc=pop-rr,dc=rnp,dc=br"]
+```
+
+- **Campos:** `id` (`[a-z0-9_-]+`, único), `rotulo` (texto exibido), `base` (igual a `[contas].base` ou dentro dela) e
+  `grupos` (opcional: lista de DNs que **substitui** `grupo_padrao`; sem a chave vale `grupo_padrao`; lista vazia é erro).
+  Os grupos precisam estar na mesma OU pai de `grupo_padrao`.
+- **Validação na partida:** `id` inválido ou repetido, `rotulo`/`base` ausentes, `base` fora de `contas.base`, `grupos`
+  vazio ou em outra OU impedem a app de subir.
+- **Efeito:** a conta é criada em `uid=<uid>,<base do perfil>` e recebe `memberUid` em cada grupo do perfil (se algo falha,
+  os `memberUid` já adicionados são removidos e a entrada é apagada). O `gidNumber` continua `gid_padrao`.
+- **Escolha do perfil:** o formulário público mostra o campo "Vínculo" só com **2 ou mais** perfis (com 1, ele é implícito).
+  Na aprovação o admin vê o perfil pedido e pode trocá-lo. Os convites (individual, por e-mail e em lote) também escolhem
+  o perfil.
+- **Buscas:** conflitos de uid/CPF/e-mail, próximo `uidNumber` e login varrem a subárvore inteira de `contas.base`,
+  por isso os ramos dos perfis precisam ficar dentro dela. A listagem de grupos usa a OU pai de `grupo_padrao`.
+- **Compatibilidade:** sem `[[perfis]]` tudo funciona como nas versões anteriores (contas em `contas.base`, grupo
+  `grupo_padrao`). O banco ganha a coluna `perfil` por migração automática.
+
 ### Admins
 
 É admin quem está na lista (`ADMIN_UIDS` / `[admins].uids`) **ou** é `memberUid` do grupo (`ADMIN_GROUP_DN` /
@@ -326,6 +371,9 @@ itálico. Placeholders:
   preenchido). Quem só conhece o CPF de alguém não consegue cancelar o pedido dessa pessoa; CPF igual com e-mail
   diferente deixa os dois pedidos para o admin, que vê o conflito no detalhe.
 - **Atualizar conta existente:** veja a subseção abaixo.
+- **Perfis (v0.14):** com `[[perfis]]` o perfil é revalidado na confirmação (se saiu da configuração, a revisão expira) e
+  gravado na solicitação. O admin confirma ou troca na aprovação, e o histórico registra ` perfil=<id>`. Um convite cujo
+  perfil sumiu da configuração vai para `pendente` ("campos: perfil indisponível") para o admin escolher.
 - Cliente (`ou`) desconhecido exige a confirmação "cliente novo". Conflito de uid bloqueia, conflito de CPF/e-mail exige confirmar "é outra pessoa".
 - Falha ao avisar a rejeição por e-mail é exibida no painel. Falha ao enviar o link após criar a conta deixa `link_enviado=false` e habilita "reenviar link".
 - `memberUid` antigo no grupo padrão é tolerado ao criar a conta.
@@ -336,7 +384,8 @@ itálico. Placeholders:
 No detalhe de uma solicitação `pendente` que **não** é correção de dados, quando o uid, o CPF ou o e-mail já existem no
 LDAP, o admin pode usar a solicitação para **atualizar a conta existente** em vez de criar outra. Com um único
 candidato ele aparece fixo, com vários o admin escolhe. A seção mostra **atual × novo** e atualiza nome, CPF, e-mail e
-telefone, além do cliente (`ou`/`o`) escolhido pelo admin. Grupos e senha **não mudam**.
+telefone, além do cliente (`ou`/`o`) escolhido pelo admin. Grupos e senha **não mudam**, e a conta **não
+muda de ramo** (o perfil não é aplicado).
 
 - **Salvaguardas:** se o CPF ou o e-mail pertence a **outra** conta, exige "Confirmo que é outra pessoa". Se o e-mail
   novo difere do atual da conta, mostra um aviso e exige "Confirmei a identidade da pessoa e o novo e-mail". Contas de

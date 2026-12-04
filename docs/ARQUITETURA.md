@@ -44,6 +44,30 @@ flowchart TD
   A -->|ok| C["Config"]
 ```
 
+### Perfis de cadastro (v0.14)
+
+Com `[[perfis]]` no `ldap.toml`, cada perfil define o ramo (`base`, dentro de `contas.base`) e os grupos (`grupos`, padrão
+`grupo_padrao`) da conta. Sem perfis, nada muda. O perfil escolhido é gravado na coluna `perfil` da solicitação.
+
+```mermaid
+flowchart TD
+  N{"há perfis no ldap.toml?"}
+  N -->|não| B0["base = contas.base<br/>grupo = grupo_padrao"]
+  N -->|sim| Q{"quantos perfis?"}
+  Q -->|1| P1["perfil implícito"]
+  Q -->|2 ou mais| P2["pessoa escolhe o Vínculo<br/>no formulário"]
+  CV["convite: quem convida escolhe o perfil"] --> CV2{"perfil ainda existe<br/>na configuração?"}
+  CV2 -->|sim| PF
+  CV2 -->|não| PD["pendente: perfil indisponível"]
+  P1 --> AD["admin confirma ou troca na aprovação"]
+  P2 --> AD
+  PD --> AD
+  AD --> PF["perfil final"]
+  PF --> B1["conta em uid=X,base do perfil<br/>memberUid em cada grupo do perfil"]
+```
+
+O aceite de convite cria a conta direto no perfil do convite. "Atualizar conta existente" não muda o ramo nem os grupos.
+
 ### E-mails
 
 Cada e-mail é um `.md` com cabeçalho (`Assunto:` e, opcionais, `Botao:` e `Motivo:`). O corpo vira texto puro e HTML
@@ -67,17 +91,17 @@ flowchart LR
 
 | Módulo | Responsabilidade |
 |---|---|
-| `app/config.py` | Lê as env vars e o `ldap.toml` (segredos só via `*_FILE`/`bind_pw_file`), valida na partida (booleanos estritos `true`/`false`, limites `N/unidade`, uids de admin, chaves do TOML) |
+| `app/config.py` | Lê as env vars e o `ldap.toml` (segredos só via `*_FILE`/`bind_pw_file`), valida na partida (booleanos estritos `true`/`false`, limites `N/unidade`, uids de admin, chaves do TOML, `[[perfis]]` v0.14) |
 | `app/contas.py` | Regras puras: validação de CPF/telefone, derivação de uid, SSHA, montagem de atributos, política de senha |
-| `app/banco.py` | SQLite: solicitações (incluindo a reivindicação atômica `aprovando`), avisos, consentimentos, tokens, auditoria e prévias de lote (`lotes`). Na partida adiciona as colunas novas (`origem`, `convidado_por`) a bancos de versões anteriores |
+| `app/banco.py` | SQLite: solicitações (incluindo a reivindicação atômica `aprovando`), avisos, consentimentos, tokens, auditoria e prévias de lote (`lotes`). Na partida adiciona as colunas novas (`origem`, `convidado_por`, `perfil`) a bancos de versões anteriores |
 | `app/aprovacao.py` | Cria a conta de uma solicitação (reivindica, cria no LDAP, registra `aprovar`/`erro_ldap`); usado pela aprovação e pelo aceite de convite |
-| `app/convites.py` | Cria o convite (substitui o convite em aberto do mesmo CPF) e o convite por e-mail (`criar_por_email`, substitui o do mesmo e-mail) e envia/reenvia o link, escolhendo o modelo `convite` ou `convite_email` pela origem |
+| `app/convites.py` | Cria o convite (substitui o convite em aberto do mesmo CPF) e o convite por e-mail (`criar_por_email`, substitui o do mesmo e-mail) e envia/reenvia o link, escolhendo o modelo `convite` ou `convite_email` pela origem. Guarda o perfil do convite (v0.14) |
 | `app/lote.py` | Convites em lote: lê a planilha `.xlsx` (openpyxl, só leitura) ou `.csv` e monta a prévia por linha (validação, uid, conflitos) |
 | `app/tokens.py` | Emite (`secrets.token_urlsafe(32)`), valida e consome tokens. Só o hash SHA-256 vai ao banco |
 | `app/tema.py` | Carrega `/template` (tema.toml com `[links]` normalizados em serviços com ícone, privacidade.md, e-mails, páginas, logo, favicon) na partida, com fallback para o tema padrão da imagem. `Tema.email` renderiza o `.md` e o encaixa no `emails/_layout.html`, devolvendo `Email(assunto, texto, html, imagens)` |
 | `app/correio.py` | Só envia por SMTP: `multipart/alternative` (texto + HTML); com logo, o HTML vai num `multipart/related` com a imagem em `Content-ID <logo>`. Recusa login SMTP sem TLS |
 | `app/ratelimit.py` | Limite de requisições por IP, em memória |
-| `app/diretorio.py` | Acesso ao LDAP via `ldap3`: buscas (uid/CPF/mail/ou), lista de contas com grupos (busca paginada), próximo uidNumber, criar conta, trocar senha, bind de login |
+| `app/diretorio.py` | Acesso ao LDAP via `ldap3`: buscas (uid/CPF/mail/ou), lista de contas com grupos (busca paginada), próximo uidNumber, criar conta (na base e nos grupos do perfil, com rollback), trocar senha, bind de login |
 | `app/servicos.py` | Contêiner de serviços injetados (`Servicos`), acessor `svc()` e `ip_cliente()`. `Servicos.enviar` orquestra o envio (renderiza com `tema.email`, envia com `correio`) |
 | `app/web/publico.py` | Boas-vindas (`/`), formulário (`/cadastro`), revisão, confirmação de e-mail, confirmação do e-mail informado pelo admin (`/confirmar-email-conta/<token>`), `/privacidade`, aceite de convite, confirmação e correção dos dados (helper `registrar_alteracao`), definir senha (com login automático), esqueci minha senha |
 | `app/web/conta.py` | Área do usuário: `/entrar`, `/sair`, `/minha-conta`, `/minha-conta/corrigir`, `/minha-conta/senha` (sessão `usuario`) |
@@ -164,9 +188,10 @@ sequenceDiagram
   A->>S: abre solicitação pendente
   S->>L: busca conflitos uid, CPF, e-mail + lista de ou existentes
   S-->>A: detalhe, conflitos, dropdown de cliente, uid editável
-  A->>S: aprovar com cliente e uid
+  A->>S: aprovar com cliente, uid e perfil
   S->>S: reivindica a solicitação, status aprovando
-  S->>L: lock, relê max uidNumber, add conta, add memberUid
+  S->>L: lock, relê max uidNumber, add conta na base do perfil, add memberUid em cada grupo do perfil
+  Note over S,L: se algo falhar, remove os memberUid adicionados e apaga a entrada (rollback)
   alt LDAP falhou
     S->>S: histórico erro_ldap com uid, cliente e mensagem, status volta a pendente
   else conta criada
