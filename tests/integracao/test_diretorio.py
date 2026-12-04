@@ -6,7 +6,7 @@ from ldap3.core.exceptions import LDAPException
 import pytest
 
 from app.config import Perfil
-from app.diretorio import Diretorio, ErroDiretorio
+from app.diretorio import Diretorio, ErroDiretorio, ErroGrupo
 
 USERS = "ou=Users,dc=exemplo,dc=org"
 GRUPOS = "ou=Groups,dc=exemplo,dc=org"
@@ -292,6 +292,9 @@ def test_atualizar_dados_com_org_troca_ou_e_o(ldap):
                       telefone="+5511912345678", org="CLIENTE-B")
     e = _entrada(ldap.con, "mariasouza")
     assert e["ou"] == ["CLIENTE-B"] and e["o"] == ["CLIENTE-B"]
+    Diretorio(ldap.cfg).editar_conta("antigo", telefone="", cpf="")  # repetir não dá erro
+    e = _entrada(ldap.con, "antigo")
+    assert "description" not in e and "telephoneNumber" not in e
 
 
 def test_atualizar_dados_sem_org_mantem_ou(ldap):
@@ -314,8 +317,6 @@ def test_atualizar_dados_com_org_nao_mexe_em_grupo_nem_senha(ldap):
     assert _entrada(ldap.con, "mariasouza")["userPassword"] == antes
     assert "mariasouza" in _membros(ldap.con)
 
-
-from app.diretorio import ErroGrupo
 
 
 def test_editar_conta_so_mexe_no_pedido(ldap):

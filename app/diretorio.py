@@ -15,6 +15,10 @@ from .config import Perfil
 _LOCK_CRIACAO = threading.Lock()
 
 
+def _filtro_cpf(cpf: str) -> str:
+    return f"(description=CPF: {esc(cpf)})"
+
+
 class ErroDiretorio(Exception):
     pass
 
@@ -116,14 +120,8 @@ class Diretorio:
 
     def grupos_de(self, uid: str) -> list[str]:
         """cn dos posixGroups em que o uid é memberUid, em ordem alfabética."""
-        base_grupos = self._base_grupos()
-        try:
-            with self._con() as con:
-                grupos = self._paginada(con, base_grupos, f"(&(objectClass=posixGroup)(memberUid={esc(uid)}))",
-                                        ["cn"])
-        except LDAPException as e:
-            raise ErroDiretorio(str(e)) from e
-        return sorted((_v(g, "cn") for g in grupos), key=str.lower)
+        grupos = self._grupos(f"(&(objectClass=posixGroup)(memberUid={esc(uid)}))")
+        return sorted((g["cn"] for g in grupos), key=str.lower)
 
     def conflitos(self, uid: str, cpf: str, mail: str) -> dict:
         try:
@@ -131,7 +129,7 @@ class Diretorio:
                 return {
                     "uid": [_v(a, "uid") for _, a in self._buscar(con, f"(uid={esc(uid)})", ["uid"])],
                     "cpf": [_v(a, "uid") for _, a in
-                            self._buscar(con, f"(description=CPF: {esc(cpf)})", ["uid"])],
+                            self._buscar(con, _filtro_cpf(cpf), ["uid"])],
                     "mail": [_v(a, "uid") for _, a in self._buscar(con, f"(mail={esc(mail)})", ["uid"])],
                 }
         except LDAPException as e:
@@ -157,7 +155,7 @@ class Diretorio:
 
     def listar_contas(self) -> list[dict]:
         """Todas as contas (posixAccount), ordenadas por uid, com o cn dos posixGroups de que são memberUid."""
-        base_grupos = ",".join(to_dn(self.cfg.ldap_default_group_dn)[1:])
+        base_grupos = self._base_grupos()
         try:
             with self._con() as con:
                 pessoas = self._paginada(con, self.cfg.ldap_users_base, "(objectClass=posixAccount)",
@@ -268,7 +266,7 @@ class Diretorio:
     def uids_por_cpf(self, cpf: str) -> list[str]:
         try:
             with self._con() as con:
-                return [_v(a, "uid") for _, a in self._buscar(con, f"(description=CPF: {esc(cpf)})", ["uid"])]
+                return [_v(a, "uid") for _, a in self._buscar(con, _filtro_cpf(cpf), ["uid"])]
         except LDAPException as e:
             raise ErroDiretorio(str(e)) from e
 
@@ -282,7 +280,7 @@ class Diretorio:
                                                            paged_size=500, generator=False)
         except LDAPException as e:
             raise ErroDiretorio(str(e)) from e
-        return [{"dn": e["dn"], "cn": _v(e["attributes"], "cn")} for e in achados if e.get("type") == "searchResEntry"]
+        return [{"dn": r["dn"], "cn": _v(r["attributes"], "cn")} for r in achados if r.get("type") == "searchResEntry"]
 
     def grupos_disponiveis(self) -> list[dict]:
         """{"dn", "cn"} de cada posixGroup da OU de grupos (pai do grupo padrão), por cn."""
@@ -292,7 +290,7 @@ class Diretorio:
         """DNs dos posixGroups em que o uid é memberUid."""
         return {g["dn"] for g in self._grupos(f"(&(objectClass=posixGroup)(memberUid={esc(uid)}))")}
 
-    def definir_grupos(self, uid: str, adicionar, remover) -> None:
+    def definir_grupos(self, uid: str, adicionar: set[str], remover: set[str]) -> None:
         """Inclui/remove o memberUid grupo a grupo (inclusões e depois remoções, em ordem de DN).
         Já estar como pedido não é erro; outra falha para tudo e levanta ErroGrupo (sem desfazer)."""
         aplicados = []
@@ -306,8 +304,6 @@ class Diretorio:
                     except LDAPException as e:
                         raise ErroGrupo(dn, str(e), aplicados) from e
                     aplicados.append((sinal, dn))
-        except ErroGrupo:
-            raise
         except LDAPException as e:
             raise ErroGrupo(None, str(e), aplicados) from e
 

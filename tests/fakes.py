@@ -121,7 +121,7 @@ class FakeDiretorio:
 
     def uids_por_cpf(self, cpf):
         self._checar()
-        return [u for u, c in sorted(self.contas.items()) if c["cpf"] == cpf]
+        return [u for u, c in sorted(self.contas.items()) if cpf and c["cpf"] == cpf]
 
     def grupos_disponiveis(self):
         self._checar()
@@ -133,12 +133,15 @@ class FakeDiretorio:
         return {d for d, c in self.grupos_ldap.items() if c in cns}
 
     def definir_grupos(self, uid, adicionar, remover):
-        self._checar()
+        if self.falhar:
+            raise ErroGrupo(None, "ldap fora do ar", [])
         grupos = self.contas[uid].setdefault("grupos", [])
         aplicados = []
         for sinal, dn in [*(("+", d) for d in sorted(adicionar)), *(("-", d) for d in sorted(remover))]:
             if dn == self.falhar_grupo:
                 raise ErroGrupo(dn, "sem permissão", aplicados)
+            if dn not in self.grupos_ldap:
+                raise ErroGrupo(dn, "grupo inexistente", aplicados)
             cn = self.grupos_ldap[dn]
             if sinal == "+" and cn not in grupos:
                 grupos.append(cn)
