@@ -89,7 +89,7 @@ def grupos(atuais: set, disponiveis: set, marcados: list) -> tuple[set, set]:
 def resumo(mud: dict, adicionados, removidos, cn_de: dict) -> str:
     """Detalhe da auditoria: nomes dos campos e grupos (+cn/-cn), nunca os valores."""
     partes = [rotulo for chave, rotulo in _CAMPOS if chave in mud]
-    g = [f"+{cn_de[d]}" for d in sorted(adicionados)] + [f"-{cn_de.get(d, d)}" for d in sorted(removidos)]
+    g = [f"+{cn_de[d]}" for d in sorted(adicionados)] + [f"-{cn_de[d]}" for d in sorted(removidos)]
     if g:
         partes.append("grupos " + " ".join(g))
     return ", ".join(partes)
