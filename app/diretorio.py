@@ -3,13 +3,14 @@ import re
 import threading
 from datetime import date
 
-from ldap3 import BASE, MODIFY_ADD, MODIFY_REPLACE, NONE, SUBTREE, Connection, Server
+from ldap3 import BASE, MODIFY_ADD, MODIFY_DELETE, MODIFY_REPLACE, NONE, SUBTREE, Connection, Server
 from ldap3.core.exceptions import (LDAPAttributeOrValueExistsResult, LDAPBindError, LDAPException,
                                  LDAPInvalidCredentialsResult)
 from ldap3.utils.conv import escape_filter_chars as esc
 from ldap3.utils.dn import escape_rdn, to_dn
 
 from . import contas
+from .config import Perfil
 
 _LOCK_CRIACAO = threading.Lock()
 
@@ -227,8 +228,13 @@ class Diretorio:
             raise ErroDiretorio(str(e)) from e
 
     def criar_conta(self, *, uid: str, nome: str, cpf: str, mail: str, telefone: str, org: str,
-                    hoje: date | None = None) -> int:
-        """Cria a conta com senha aleatória descartada e a põe no grupo padrão. Retorna o uidNumber."""
+                    hoje: date | None = None, perfil: Perfil | None = None) -> int:
+        """Cria a conta com senha aleatória descartada e a põe nos grupos. Retorna o uidNumber.
+
+        Sem perfil: no galho de usuários e no grupo padrão. Com perfil: no galho e nos grupos dele;
+        se algum grupo falhar, desfaz os memberUid adicionados e a própria conta."""
+        base, grupos = (perfil.base, perfil.grupos) if perfil else (
+            self.cfg.ldap_users_base, (self.cfg.ldap_default_group_dn,))
         with _LOCK_CRIACAO:
             try:
                 with self._con() as con:
@@ -241,13 +247,19 @@ class Diretorio:
                         uid=uid, nome=nome, cpf=cpf, mail=mail, telefone=telefone, org=org,
                         uid_number=uid_number, gid_number=self.cfg.ldap_default_gid,
                         senha_hash=contas.hash_ssha(contas.senha_aleatoria()), hoje=hoje)
-                    dn = f"uid={escape_rdn(uid)},{self.cfg.ldap_users_base}"
+                    dn = f"uid={escape_rdn(uid)},{base}"
                     con.add(dn, attributes=attrs)
+                    adicionados = []
                     try:
-                        con.modify(self.cfg.ldap_default_group_dn, {"memberUid": [(MODIFY_ADD, [uid])]})
-                    except LDAPAttributeOrValueExistsResult:
-                        pass  # memberUid antigo no grupo: a conta já é membro
+                        for grupo in grupos:
+                            try:
+                                con.modify(grupo, {"memberUid": [(MODIFY_ADD, [uid])]})
+                                adicionados.append(grupo)
+                            except LDAPAttributeOrValueExistsResult:
+                                pass  # memberUid antigo no grupo: a conta já é membro
                     except LDAPException:
+                        for grupo in adicionados:
+                            con.modify(grupo, {"memberUid": [(MODIFY_DELETE, [uid])]})
                         con.delete(dn)
                         raise
                     return uid_number

@@ -3,7 +3,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from ldap3 import LEVEL, MODIFY_REPLACE, NONE, Connection, Server
+from ldap3 import SUBTREE, MODIFY_REPLACE, NONE, Connection, Server
 from ldap3.core.exceptions import LDAPException
 
 from app.contas import hash_ssha
@@ -11,6 +11,7 @@ from tests.fakes import config_teste
 
 BASE = "dc=exemplo,dc=org"
 USERS = f"ou=Users,{BASE}"
+POP = f"ou=pop,{USERS}"
 GROUPS = f"ou=Groups,{BASE}"
 
 
@@ -30,11 +31,14 @@ def _semear(con):
         (GROUPS, ["organizationalUnit"], {"ou": "Groups"}),
         (f"cn=Usuario,{GROUPS}", ["posixGroup"], {"cn": "Usuario", "gidNumber": "10000"}),
         (f"cn=Cadastro Admins,{GROUPS}", ["posixGroup"], {"cn": "Cadastro Admins", "gidNumber": "10099"}),
+        (f"cn=equipe,{GROUPS}", ["posixGroup"], {"cn": "equipe", "gidNumber": "10098"}),
     ]:
         con.add(dn, oc, attrs)  # já existe → ignora
-    con.search(USERS, "(objectClass=*)", LEVEL)
-    for entrada in list(con.entries):
-        con.delete(entrada.entry_dn)
+    con.search(USERS, "(objectClass=*)", SUBTREE)
+    for dn_filho in sorted((e.entry_dn for e in con.entries if e.entry_dn != USERS),
+                           key=lambda dn: dn.count(","), reverse=True):
+        con.delete(dn_filho)
+    con.add(POP, ["organizationalUnit"], {"ou": "pop"})
     pessoa = ["inetOrgPerson", "posixAccount", "shadowAccount"]
     con.add(f"uid=chefe,{USERS}", pessoa, {
         "uid": "chefe", "cn": "Chefe Teste", "sn": "Teste", "uidNumber": "10050", "gidNumber": "10000",
@@ -48,6 +52,7 @@ def _semear(con):
         "homeDirectory": "/home/comum", "userPassword": hash_ssha("Comum#123")})
     con.modify(f"cn=Usuario,{GROUPS}", {"memberUid": [(MODIFY_REPLACE, ["chefe", "antigo", "comum"])]})
     con.modify(f"cn=Cadastro Admins,{GROUPS}", {"memberUid": [(MODIFY_REPLACE, ["chefe"])]})
+    con.modify(f"cn=equipe,{GROUPS}", {"memberUid": [(MODIFY_REPLACE, [])]})
 
 
 @pytest.fixture

@@ -5,9 +5,11 @@ from ldap3.core.exceptions import LDAPException
 
 import pytest
 
+from app.config import Perfil
 from app.diretorio import Diretorio, ErroDiretorio
 
 USERS = "ou=Users,dc=exemplo,dc=org"
+GRUPOS = "ou=Groups,dc=exemplo,dc=org"
 
 
 def _entrada(con, uid):
@@ -56,6 +58,52 @@ def test_criar_conta_desfaz_se_grupo_falha(ldap):
                                    mail="maria@teste.local", telefone="+5511912345678", org="CLIENTE-A")
     ldap.con.search(USERS, "(uid=mariasouza)", attributes=["uid"])
     assert ldap.con.entries == []
+
+
+def _membros_de(con, cn):
+    con.search(f"cn={cn},{GRUPOS}", "(objectClass=*)", attributes=["memberUid"])
+    return set(con.entries[0].entry_attributes_as_dict.get("memberUid", []))
+
+
+def _criar_maria(cfg, perfil):
+    return Diretorio(cfg).criar_conta(
+        uid="mariasouza", nome="Maria da Silva Souza", cpf="52998224725", mail="maria@teste.local",
+        telefone="+5511912345678", org="CLIENTE-A", perfil=perfil)
+
+
+def test_criar_conta_com_perfil_no_galho_e_nos_grupos(ldap):
+    perfil = Perfil("pop", "PoP", f"ou=pop,{USERS}", (f"cn=equipe,{GRUPOS}", f"cn=Usuario,{GRUPOS}"))
+    _criar_maria(ldap.cfg, perfil)
+    ldap.con.search(f"uid=mariasouza,ou=pop,{USERS}", "(objectClass=*)", attributes=["uid"])
+    assert len(ldap.con.entries) == 1
+    ldap.con.search(USERS, "(uid=mariasouza)", attributes=["uid"])
+    assert [e.entry_dn for e in ldap.con.entries] == [f"uid=mariasouza,ou=pop,{USERS}"]
+    assert "mariasouza" in _membros_de(ldap.con, "equipe")
+    assert "mariasouza" in _membros_de(ldap.con, "Usuario")
+
+
+def test_criar_conta_sem_perfil_fica_no_galho_e_grupo_padrao(ldap):
+    _criar_maria(ldap.cfg, None)
+    ldap.con.search(USERS, "(uid=mariasouza)", attributes=["uid"])
+    assert [e.entry_dn for e in ldap.con.entries] == [f"uid=mariasouza,{USERS}"]
+    assert "mariasouza" not in _membros_de(ldap.con, "equipe")
+
+
+def test_criar_conta_com_perfil_desfaz_tudo_se_um_grupo_falha(ldap):
+    perfil = Perfil("pop", "PoP", f"ou=pop,{USERS}", (f"cn=equipe,{GRUPOS}", f"cn=Inexistente,{GRUPOS}"))
+    with pytest.raises(ErroDiretorio):
+        _criar_maria(ldap.cfg, perfil)
+    ldap.con.search(USERS, "(uid=mariasouza)", attributes=["uid"])
+    assert ldap.con.entries == []
+    assert "mariasouza" not in _membros_de(ldap.con, "equipe")
+
+
+def test_criar_conta_com_perfil_nao_remove_memberuid_que_ja_existia(ldap):
+    ldap.con.modify(f"cn=equipe,{GRUPOS}", {"memberUid": [(MODIFY_ADD, ["mariasouza"])]})
+    perfil = Perfil("pop", "PoP", f"ou=pop,{USERS}", (f"cn=equipe,{GRUPOS}", f"cn=Inexistente,{GRUPOS}"))
+    with pytest.raises(ErroDiretorio):
+        _criar_maria(ldap.cfg, perfil)
+    assert "mariasouza" in _membros_de(ldap.con, "equipe")
 
 
 def test_criar_conta_uid_existente(ldap):

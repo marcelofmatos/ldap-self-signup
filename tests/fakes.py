@@ -101,13 +101,14 @@ class FakeDiretorio:
             raise ErroDiretorio(f"conta {uid} não encontrada")
         self.contas[uid]["mail"] = email
 
-    def criar_conta(self, *, uid, nome, cpf, mail, telefone, org, hoje=None):
+    def criar_conta(self, *, uid, nome, cpf, mail, telefone, org, hoje=None, perfil=None):
         self._checar()
         if self.falhar_criacao:
             raise ErroDiretorio("ldap fora do ar")
         if uid in self.contas:
             raise ErroDiretorio(f"o usuário {uid} já existe")
-        self.contas[uid] = dict(uid=uid, cn=nome, mail=mail, ou=org, cpf=cpf, telefone=telefone, senha=None)
+        self.contas[uid] = dict(uid=uid, cn=nome, mail=mail, ou=org, cpf=cpf, telefone=telefone, senha=None,
+                                 perfil=perfil.id if perfil else None)
         return 10000 + len(self.contas)
 
     def definir_senha(self, uid, senha, hoje=None):
