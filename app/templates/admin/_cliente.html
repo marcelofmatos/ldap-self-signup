@@ -1,0 +1,13 @@
+{% macro seletor_cliente(orgs, escolhido, nova, sufixo="", obrigatorio=True) %}
+  <label for="organizacao{{ sufixo }}">Cliente</label>
+  <select id="organizacao{{ sufixo }}" name="organizacao"{% if obrigatorio %} required{% endif %}>
+    <option value="">— escolha —</option>
+    {% for o in orgs %}<option{% if o == escolhido %} selected{% endif %}>{{ o }}</option>{% endfor %}
+    <option value="__nova__"{% if nova %} selected{% endif %}>Novo cliente…</option>
+  </select>
+  <div class="cliente-novo">
+    <label for="organizacao_nova{{ sufixo }}">Nome do novo cliente (só se escolheu "Novo cliente")</label>
+    <input id="organizacao_nova{{ sufixo }}" name="organizacao_nova" value="{{ nova }}">
+    <label class="check"><input type="checkbox" name="confirmar_nova" value="sim"> Confirmo a criação do cliente novo</label>
+  </div>
+{% endmacro %}

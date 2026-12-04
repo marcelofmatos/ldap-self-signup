@@ -4,7 +4,8 @@
 {% block abas %}{% include "admin/_nav.html" %}{% endblock %}
 {% block conteudo %}
 <h1>Conta <span class="id-badge">{{ conta.uid }}</span></h1>
-<p class="badges"><a class="badge" href="{{ url_for('admin.contas_busca') }}">Voltar para contas</a></p>
+<p class="badges"><a class="badge" href="{{ url_for('admin.contas_busca') }}">Voltar para contas</a>
+  <a class="badge" href="{{ url_for('admin.editar_conta', uid=conta.uid) }}">Editar dados</a></p>
 <dl class="dados">
   <dt>Usuário</dt><dd>{{ conta.uid }}</dd>
   <dt>Senha</dt><dd><form method="post" action="{{ url_for('admin.reset', uid=conta.uid) }}">

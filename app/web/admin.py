@@ -9,7 +9,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, s
 from .. import aprovacao, contas, convites, edicao, lote, tokens
 from ..banco import iso
 from ..config import Perfil
-from ..diretorio import ErroDiretorio
+from ..diretorio import ErroDiretorio, ErroGrupo
 from ..servicos import ip_cliente, svc
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -20,6 +20,7 @@ ACOES_ERRO = {"erro_ldap", "aprovacao_bloqueada", "falha_envio_link", "falha_env
                "falha_envio_email"}
 ROTULOS_ACAO = {
     "login": "Entrou no painel",
+    "conta_editada": "Editou a conta",
     "login_usuario": "Entrou na área do usuário",
     "solicitacao_criada": "Solicitação criada",
     "email_confirmado": "Confirmou o e-mail",
@@ -55,6 +56,7 @@ ROTULOS_ACAO = {
 
 # Emoji decorativo de cada ação (o rótulo é o texto lido); mesmas chaves de ROTULOS_ACAO.
 EMOJIS_ACAO = {
+    "conta_editada": "🛠️",
     "login": "🔑", "login_usuario": "👤", "solicitacao_criada": "📝", "email_confirmado": "📧",
     "aprovar": "✅", "rejeitar": "❌", "destravar": "🔓", "aprovacao_bloqueada": "⛔", "erro_ldap": "⚠️",
     "link_enviado": "🔗", "falha_envio_link": "⚠️", "falha_envio_aviso": "⚠️", "falha_envio_convite": "⚠️",
@@ -567,6 +569,85 @@ def email_da_conta(uid):
     s.banco.auditar(session["admin"], "email_solicitado", uid, email, agora)
     flash(f"Link de confirmação enviado para {contas.mascarar_email(email)}.")
     return redirect(url_for("admin.conta", uid=uid) + "#email")
+
+
+def _tela_editar(conta: dict, grupos: list, orgs: list, valores: dict, conta_admin: bool, erros: dict | None = None,
+                 erro: str | None = None, status: int = 200):
+    return render_template("admin/conta_editar.html", conta=conta, grupos=grupos, orgs=orgs, valores=valores,
+                           conta_admin=conta_admin, erros=erros or {}, erro=erro), status
+
+
+@bp.route("/contas/<uid>/editar", methods=["GET", "POST"])
+@requer_admin
+def editar_conta(uid):
+    s = svc()
+    try:
+        conta = s.diretorio.obter_conta(uid)
+        if conta is None:
+            abort(404)
+        grupos = s.diretorio.grupos_disponiveis()
+        atuais = s.diretorio.grupos_dn_de(uid)
+        orgs = s.diretorio.organizacoes()
+        conta_admin = s.diretorio.e_admin(uid)
+        cn_de = {g["dn"]: g["cn"] for g in grupos}
+        if request.method == "GET":
+            valores = dict(nome=conta["cn"], cpf=conta["cpf"], telefone=conta["telefone"], email=conta["mail"],
+                           organizacao=conta["ou"], organizacao_nova="", grupos=atuais)
+            return _tela_editar(conta, grupos, orgs, valores, conta_admin)
+        valores = dict(nome=request.form.get("nome", ""), cpf=request.form.get("cpf", ""),
+                       telefone=request.form.get("telefone", ""), email=request.form.get("email", ""),
+                       organizacao=request.form.get("organizacao", ""),
+                       organizacao_nova=request.form.get("organizacao_nova", ""),
+                       grupos=set(request.form.getlist("grupos")))
+        tela = functools.partial(_tela_editar, conta, grupos, orgs, valores, conta_admin)
+        mud, erros = edicao.mudancas(conta, request.form, orgs)
+        try:
+            adicionar, remover = edicao.grupos(atuais, set(cn_de), request.form.getlist("grupos"))
+        except contas.DadosInvalidos as e:
+            erros["grupos"], adicionar, remover = str(e), set(), set()
+        if erros:
+            return tela(erros=erros, status=400)
+        if not mud and not adicionar and not remover:
+            flash("Nada mudou.")
+            return redirect(url_for("admin.conta", uid=uid))
+        if "mail" in mud and conta_admin:
+            return tela(erro="Conta de administrador: troque o e-mail pela troca com confirmação.", status=403)
+        if mud.get("cpf"):
+            outras = [u for u in s.diretorio.uids_por_cpf(mud["cpf"]) if u != uid]
+            if outras:
+                return tela(erro=f"Este CPF já é usado pela conta {outras[0]}.", status=409)
+        if "mail" in mud:
+            outras = [c["uid"] for c in s.diretorio.contas_por_email(mud["mail"]) if c["uid"] != uid]
+            if outras:
+                return tela(erro=f"Este e-mail já é usado pela conta {outras[0]}.", status=409)
+    except ErroDiretorio as e:
+        return _ldap_fora(e)
+
+    admin, agora = session["admin"], s.agora()
+    try:
+        s.diretorio.editar_conta(uid, **mud)
+    except ErroDiretorio as e:
+        s.banco.auditar(admin, "erro_ldap", uid, f"editar conta: {e}", agora)
+        return _ldap_fora(e)
+    if "mail" in mud:
+        s.banco.remover_email_pendente(uid)
+        s.banco.invalidar_tokens(tokens.DEFINIR_EMAIL, uid, agora)
+    try:
+        s.diretorio.definir_grupos(uid, adicionar, remover)
+    except ErroGrupo as e:
+        feitos_add = {dn for sinal, dn in e.aplicados if sinal == "+"}
+        feitos_rem = {dn for sinal, dn in e.aplicados if sinal == "-"}
+        detalhe = edicao.resumo(mud, feitos_add, feitos_rem, cn_de)
+        if detalhe:
+            s.banco.auditar(admin, "conta_editada", uid, detalhe, agora)
+        nome_grupo = cn_de.get(e.grupo, e.grupo or "—")
+        s.banco.auditar(admin, "erro_ldap", uid, f"grupo {nome_grupo}: {e}", agora)
+        log.error("erro no LDAP ao mudar o grupo %s de %s: %s", nome_grupo, uid, e)
+        return tela(erro=f"Falha no grupo {nome_grupo}: {e}. O que veio antes foi gravado.", status=503)
+    detalhe = edicao.resumo(mud, adicionar, remover, cn_de)
+    s.banco.auditar(admin, "conta_editada", uid, detalhe, agora)
+    flash(f"Conta {uid} atualizada: {detalhe}.")
+    return redirect(url_for("admin.conta", uid=uid))
 
 
 def _enviar_reset(s, conta: dict, admin: str) -> bool:

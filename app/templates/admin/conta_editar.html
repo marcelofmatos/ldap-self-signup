@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "admin/_cliente.html" import seletor_cliente %}
+{% block abas %}{% include "admin/_nav.html" %}{% endblock %}
+{% block conteudo %}
+<h1>Editar dados <span class="id-badge">{{ conta.uid }}</span></h1>
+<p class="badges"><a class="badge" href="{{ url_for('admin.conta', uid=conta.uid) }}">Voltar para a ficha da conta</a></p>
+<p>Grava direto no LDAP só o que você mudar. CPF e telefone em branco removem o valor.
+  {% if conta_admin %}Esta é uma conta de administrador: o e-mail só muda pela troca com confirmação.{% endif %}</p>
+{% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+<form method="post" action="{{ url_for('admin.editar_conta', uid=conta.uid) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="nome">Nome</label>
+  <input id="nome" name="nome" value="{{ valores.nome }}" required maxlength="120">
+  {% if erros.nome %}<p class="erro">{{ erros.nome }}</p>{% endif %}
+  <label for="cpf">CPF</label>
+  <input id="cpf" name="cpf" value="{{ valores.cpf }}" inputmode="numeric" maxlength="14">
+  {% if erros.cpf %}<p class="erro">{{ erros.cpf }}</p>{% endif %}
+  <label for="telefone">Telefone</label>
+  <input id="telefone" name="telefone" value="{{ valores.telefone }}" maxlength="20">
+  {% if erros.telefone %}<p class="erro">{{ erros.telefone }}</p>{% endif %}
+  <label for="email">E-mail</label>
+  <input type="email" id="email" name="email" value="{{ valores.email }}" maxlength="254"{% if conta_admin %} readonly{% endif %}>
+  {% if erros.email %}<p class="erro">{{ erros.email }}</p>{% endif %}
+  {{ seletor_cliente(orgs, valores.organizacao, valores.organizacao_nova, obrigatorio=False) }}
+  {% if erros.organizacao %}<p class="erro">{{ erros.organizacao }}</p>{% endif %}
+  <fieldset>
+    <legend>Grupos</legend>
+    {% for g in grupos %}
+    <label class="check"><input type="checkbox" name="grupos" value="{{ g.dn }}"{% if g.dn in valores.grupos %} checked{% endif %}> {{ g.cn }}</label>
+    {% endfor %}
+    {% if erros.grupos %}<p class="erro">{{ erros.grupos }}</p>{% endif %}
+  </fieldset>
+  <button type="submit">Salvar</button>
+</form>
+{% endblock %}
