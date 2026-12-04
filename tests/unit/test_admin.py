@@ -540,3 +540,70 @@ def test_tema_exemplo_tem_o_mesmo_layout_do_painel(tmp_path):
     assert '<main class="largo">' in r.text and "www.exemplo.org" in r.text
     for classe in ("main.largo", ".id-badge", ".pill", "table.lista", "form.busca", "dl.dados", ".sr-only"):
         assert classe in r.text, classe
+
+
+# --- perfis de cadastro ---
+def _aprovar_com(amb, sid, **extra):
+    dados = {"organizacao": "__nova__", "organizacao_nova": "CLIENTE-A", "confirmar_nova": "sim", "uid": "mariasouza"}
+    return amb.client.post(f"/admin/solicitacao/{sid}/aprovar", data={**dados, **extra})
+
+
+def test_sem_perfis_detalhe_nao_tem_seletor_e_aprova_sem_o_campo(amb):
+    sid = _pendente(amb)
+    _login(amb)
+    assert 'name="perfil"' not in amb.client.get(f"/admin/solicitacao/{sid}").text
+    assert _aprovar_com(amb, sid, perfil="qualquer").status_code == 302
+    assert amb.dir.contas["mariasouza"]["perfil"] is None
+    assert amb.banco.obter(sid)["perfil"] is None
+    detalhes = [a["detalhe"] for a in auditoria(amb.banco) if a["acao"] == "aprovar"]
+    assert detalhes and all("perfil" not in d for d in detalhes)
+
+
+def test_com_perfis_detalhe_mostra_seletor(amb_perfis):
+    amb = amb_perfis
+    sid = _pendente(amb)
+    _login(amb)
+    r = amb.client.get(f"/admin/solicitacao/{sid}")
+    assert 'name="perfil"' in r.text and 'value="equipe"' in r.text and "Cliente</option>" in r.text
+    assert " selected" not in r.text.split('name="perfil"')[1].split("</select>")[0]
+
+
+def test_aprovar_com_perfil_cria_conta_no_perfil(amb_perfis):
+    amb = amb_perfis
+    sid = _pendente(amb)
+    _login(amb)
+    assert _aprovar_com(amb, sid, perfil="equipe").status_code == 302
+    assert amb.dir.contas["mariasouza"]["perfil"] == "equipe"
+    assert amb.banco.obter(sid)["perfil"] == "equipe"
+    [a] = [a for a in auditoria(amb.banco) if a["acao"] == "aprovar"]
+    assert a["detalhe"].endswith(" perfil=equipe")
+
+
+@pytest.mark.parametrize("perfil", [None, "", "inexistente"])
+def test_aprovar_com_perfil_ausente_ou_invalido_nao_cria_conta(amb_perfis, perfil):
+    amb = amb_perfis
+    sid = _pendente(amb)
+    _login(amb)
+    r = _aprovar_com(amb, sid, **({} if perfil is None else {"perfil": perfil}))
+    assert r.status_code == 400 and "Escolha um perfil válido." in r.text
+    assert "mariasouza" not in amb.dir.contas and amb.banco.obter(sid)["status"] == "pendente"
+
+
+def test_admin_pode_escolher_perfil_diferente_do_solicitado(amb_perfis):
+    amb = amb_perfis
+    sid = _pendente(amb)
+    amb.banco.atualizar(sid, perfil="equipe")
+    _login(amb)
+    assert 'value="equipe" selected' in amb.client.get(f"/admin/solicitacao/{sid}").text
+    assert _aprovar_com(amb, sid, perfil="cliente").status_code == 302
+    assert amb.dir.contas["mariasouza"]["perfil"] == "cliente" and amb.banco.obter(sid)["perfil"] == "cliente"
+
+
+def test_perfil_solicitado_que_nao_existe_mais_nao_vem_selecionado(amb_perfis):
+    amb = amb_perfis
+    sid = _pendente(amb)
+    amb.banco.atualizar(sid, perfil="extinto")
+    _login(amb)
+    r = amb.client.get(f"/admin/solicitacao/{sid}")
+    assert " selected" not in r.text.split('name="perfil"')[1].split("</select>")[0]
+    assert "extinto" in r.text  # o id aparece nos dados da solicitação

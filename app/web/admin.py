@@ -8,6 +8,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, s
 
 from .. import aprovacao, contas, convites, lote, tokens
 from ..banco import iso
+from ..config import Perfil
 from ..diretorio import ErroDiretorio
 from ..servicos import ip_cliente, svc
 
@@ -142,7 +143,8 @@ def lista():
     pagina = min(max(request.args.get("pagina", 1, type=int), 1), paginas)
     solicitacoes = s.banco.buscar(q, None if status == "todos" else status, pagina, POR_PAGINA)
     return render_template("admin/lista.html", solicitacoes=solicitacoes, total=total, q=q, status=status,
-                           pagina=pagina, paginas=paginas, rotulos=STATUS, contagens=contagens)
+                           pagina=pagina, paginas=paginas, rotulos=STATUS, contagens=contagens,
+                           rotulos_perfis={p.id: p.rotulo for p in s.cfg.perfis})
 
 
 def _carregar(sid: int) -> dict:
@@ -198,7 +200,9 @@ def _detalhe(sol: dict, erro: str | None = None, status: int = 200):
         e.update(alterados=contas.campos_alterados(e["conta"], sol), email_novo=_email_novo(e["conta"], sol))
     oferecidas = [e for e in existentes if not e["admin"]]
     cliente_existente = sol["organizacao"] or (oferecidas[0]["conta"]["ou"] if oferecidas else "")
-    return render_template("admin/detalhe.html", sol=sol, org_nova=org_nova, conflitos=conflitos, orgs=orgs, atual=atual,
+    perfil_escolhido = sol["perfil"] if s.cfg.perfil(sol["perfil"] or "") else ""
+    return render_template("admin/detalhe.html", sol=sol, org_nova=org_nova, perfis=s.cfg.perfis,
+                           perfil_escolhido=perfil_escolhido, conflitos=conflitos, orgs=orgs, atual=atual,
                            alterados=alterados, existentes=existentes, oferecidas=oferecidas,
                            cliente_existente=cliente_existente,
                            org_nova_existente=cliente_existente if cliente_existente not in orgs else "",
@@ -238,6 +242,17 @@ def _org_escolhida(orgs: list[str]) -> str:
         if org == "__nova__":
             org = request.form.get("organizacao_nova", "")
     return contas.validar_org(org)
+
+
+def _perfil_escolhido() -> Perfil | None:
+    """Perfil do formulário: ignorado sem perfis configurados, senão deve ser um deles. Levanta contas.DadosInvalidos."""
+    cfg = svc().cfg
+    if not cfg.perfis:
+        return None
+    perfil = cfg.perfil(request.form.get("perfil", ""))
+    if perfil is None:
+        raise contas.DadosInvalidos("Escolha um perfil válido.")
+    return perfil
 
 
 def _aprovar_alteracao(s, sol: dict, admin: str, bloquear, erro_ldap):
@@ -287,6 +302,7 @@ def aprovar(sid):
     try:
         org = _org_escolhida(orgs)
         uid = contas.validar_uid(request.form.get("uid", "").strip().lower())
+        perfil = _perfil_escolhido()
     except contas.DadosInvalidos as e:
         return bloquear(str(e), 400)
     contexto = f"uid={uid} org={org}"
@@ -299,7 +315,7 @@ def aprovar(sid):
     if (conflitos["cpf"] or conflitos["mail"]) and request.form.get("confirmar_outra_pessoa") != "sim":
         return bloquear("Já existe conta com este CPF ou e-mail. Confirme que é outra pessoa.", 409)
     try:
-        aprovacao.aprovar(s, sid, uid=uid, org=org, ator=admin)
+        aprovacao.aprovar(s, sid, uid=uid, org=org, ator=admin, perfil=perfil)
     except aprovacao.JaReivindicada:
         return bloquear("Esta solicitação não está pendente.", 409)
     except ErroDiretorio as e:

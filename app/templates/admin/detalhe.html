@@ -32,6 +32,14 @@
     <label class="check"><input type="checkbox" name="confirmar_nova" value="sim"> Confirmo a criação do cliente novo</label>
   </div>
 {% endmacro %}
+{% macro seletor_perfil(perfis, escolhido) %}
+  <label for="perfil">Vínculo</label>
+  <select id="perfil" name="perfil" required>
+    <option value="">Escolha o vínculo…</option>
+    {% for p in perfis %}<option value="{{ p.id }}"{% if p.id == escolhido %} selected{% endif %}>{{ p.rotulo }}</option>{% endfor %}
+  </select>
+{% endmacro %}
+{% macro rotulo_perfil(id, perfis) %}{% for p in perfis if p.id == id %}{{ p.rotulo }}{% else %}{{ id }}{% endfor %}{% endmacro %}
 <h1>Solicitação <span class="id-badge">#{{ sol.id }}</span> <span class="pill st-{{ sol.status }}">{{ rotulos.get(sol.status, sol.status) }}</span></h1>
 {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
 <dl class="dados">
@@ -39,6 +47,7 @@
   <dt>CPF</dt><dd>{{ sol.cpf|cpf }}</dd>
   <dt>E-mail</dt><dd>{{ sol.email }}</dd>
   <dt>Telefone</dt><dd>{{ sol.telefone|telefone }}</dd>
+  {% if sol.perfil %}<dt>Vínculo</dt><dd>{{ rotulo_perfil(sol.perfil, perfis) }}</dd>{% endif %}
   <dt>Recebida em</dt><dd>{{ sol.criado_em|data }}</dd>
   <dt>Origem</dt><dd>{% if sol.origem == 'convite' %}Convite (por {{ sol.convidado_por }}){% elif sol.origem == 'convite_email' %}Convite por e-mail (por {{ sol.convidado_por }}){% elif sol.origem == 'alteracao' %}Alteração de dados da conta {{ sol.uid_sugerido }}{% else %}Formulário{% endif %}</dd>
   <dt>E-mail confirmado em</dt><dd>{{ sol.confirmado_em|data or '—' }}</dd>
@@ -46,7 +55,7 @@
   <dt class="inteiro">Consentimento</dt><dd class="inteiro">{% if consentimento %}aviso {{ consentimento.versao_aviso[:12] }} ·
       aceito em {{ consentimento.aceito_em|data }} · IP {{ consentimento.ip }}{% else %}—{% endif %}</dd>
   {% if sol.status == 'aprovada' %}
-  <dt class="inteiro">Conta</dt><dd class="inteiro">{{ sol.uid_final }} · {{ sol.organizacao }} · por {{ sol.decidido_por }}
+  <dt class="inteiro">Conta</dt><dd class="inteiro">{{ sol.uid_final }} · {{ sol.organizacao }}{% if sol.perfil %} · {{ rotulo_perfil(sol.perfil, perfis) }}{% endif %} · por {{ sol.decidido_por }}
       em {{ sol.decidido_em|data }}
       {% if not sol.link_enviado %}· <strong class="erro">link não enviado</strong>{% endif %}</dd>
   {% elif sol.status == 'convidado' %}
@@ -84,6 +93,7 @@
   <label for="uid">Usuário (uid)</label>
   <input id="uid" name="uid" value="{{ sol.uid_sugerido }}" required>
 {{ seletor_cliente(orgs, sol.organizacao, org_nova) }}
+  {% if perfis %}{{ seletor_perfil(perfis, perfil_escolhido) }}{% endif %}
   {% endif %}
   {% if conflitos.cpf or conflitos.mail %}
   <label class="check"><input type="checkbox" name="confirmar_outra_pessoa" value="sim"> Confirmo que é outra pessoa</label>

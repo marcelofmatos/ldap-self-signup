@@ -53,7 +53,7 @@
     <td><span class="pill st-{{ s.status }}">{{ rotulos.get(s.status, s.status) }}</span>
       {% if s.origem == 'alteracao' %}<span class="pill st-alteracao">alteração</span>{% endif %}
       {% if s.status in ('aprovada', 'convidado') and not s.link_enviado %}<strong class="erro">link não enviado</strong>{% endif %}</td>
-    <td>{{ s.organizacao or '—' }}</td>
+    <td>{{ s.organizacao or '—' }}{% if s.perfil %} <span class="mudo">{{ rotulos_perfis.get(s.perfil, s.perfil) }}</span>{% endif %}</td>
     <td>{% if s.uid_final %}{{ s.uid_final }}{% else %}<span class="mudo">{{ s.uid_sugerido }}</span>{% endif %}</td>
     <td>{{ s.criado_em|data }}</td>
   </tr>

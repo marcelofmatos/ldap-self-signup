@@ -508,3 +508,26 @@ def test_expirar_convites_do_cpf_nao_pega_convite_por_email(banco):
     sid = banco.criar_convite_email("ana@exemplo.org", organizacao="CLIENTE-A", convidado_por="chefe", agora=AGORA)
     assert banco.expirar_convites_do_cpf("", AGORA) == []
     assert banco.obter(sid)["status"] == "convidado"
+
+
+def test_migracao_do_banco_sem_perfil_adiciona_coluna(tmp_path):
+    import sqlite3
+    caminho = tmp_path / "antigo.db"
+    with sqlite3.connect(caminho) as con:
+        con.executescript(SCHEMA_V03)
+    banco = Banco(caminho)
+    assert banco.obter(1)["perfil"] is None
+    banco.atualizar(1, perfil="equipe")
+    assert banco.obter(1)["perfil"] == "equipe"
+    Banco(caminho)  # reabrir não migra de novo
+
+
+def test_criacoes_gravam_o_perfil(banco):
+    sid = banco.criar_solicitacao({**CONVIDADA, "justificativa": "x"}, uid_sugerido="a", ip="", user_agent="",
+                                  versao_aviso="v1", texto_aviso="t", agora=AGORA, perfil="equipe")
+    assert banco.obter(sid)["perfil"] == "equipe"
+    assert banco.obter(banco.criar_convite(CONVIDADA, uid="b", organizacao="O", convidado_por="c", agora=AGORA,
+                                           perfil="cliente"))["perfil"] == "cliente"
+    assert banco.obter(banco.criar_convite_email("z@exemplo.org", organizacao="O", convidado_por="c", agora=AGORA,
+                                                 perfil="cliente"))["perfil"] == "cliente"
+    assert banco.obter(_criar(banco))["perfil"] is None

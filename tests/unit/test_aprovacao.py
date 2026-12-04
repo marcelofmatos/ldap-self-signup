@@ -78,3 +78,14 @@ def test_atualizar_conta_existente_erro_ldap_volta_a_pendente(amb):
     assert amb.banco.obter(sid)["status"] == "pendente"
     ultimo = auditoria(amb.banco)[0]
     assert ultimo["acao"] == "erro_ldap" and ultimo["detalhe"].startswith("conta existente uid=naoexiste: ")
+
+
+def test_aprovar_com_perfil_grava_e_audita(amb):
+    from app.config import Perfil
+    perfil = Perfil("equipe", "Equipe", "ou=Equipe,dc=exemplo,dc=org", ())
+    sid = _pendente(amb)
+    with amb.app.app_context():
+        aprovacao.aprovar(amb.app.extensions["signup"], sid, uid="joanalima", org="CLIENTE-A", ator="chefe",
+                          perfil=perfil)
+    assert amb.dir.contas["joanalima"]["perfil"] == "equipe" and amb.banco.obter(sid)["perfil"] == "equipe"
+    assert auditoria(amb.banco)[0]["detalhe"].endswith("uidNumber=10001 perfil=equipe")

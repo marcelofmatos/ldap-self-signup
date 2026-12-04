@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS solicitacoes (
   decidido_por TEXT, motivo TEXT,
   criado_em TEXT NOT NULL, confirmado_em TEXT, decidido_em TEXT,
   link_enviado INTEGER NOT NULL DEFAULT 0,
-  origem TEXT NOT NULL DEFAULT 'formulario', convidado_por TEXT
+  origem TEXT NOT NULL DEFAULT 'formulario', convidado_por TEXT, perfil TEXT
 );
 CREATE TABLE IF NOT EXISTS avisos (
   versao TEXT PRIMARY KEY, texto TEXT NOT NULL, registrado_em TEXT NOT NULL
@@ -48,12 +48,13 @@ CREATE INDEX IF NOT EXISTS solicitacoes_uid_final ON solicitacoes(uid_final);
 _MIGRACOES = {
     "origem": "ALTER TABLE solicitacoes ADD COLUMN origem TEXT NOT NULL DEFAULT 'formulario'",
     "convidado_por": "ALTER TABLE solicitacoes ADD COLUMN convidado_por TEXT",
+    "perfil": "ALTER TABLE solicitacoes ADD COLUMN perfil TEXT",
 }
 
 _CAMPOS_BUSCA = ("nome", "cpf", "email", "telefone", "justificativa", "uid_sugerido", "uid_final",
                  "organizacao", "status", "motivo", "decidido_por", "convidado_por")
 _ATUALIZAVEIS = {"status", "uid_final", "organizacao", "decidido_por", "motivo", "decidido_em",
-                 "link_enviado"}
+                 "link_enviado", "perfil"}
 
 
 def _filtro_busca(q: str) -> tuple[str, list]:
@@ -105,38 +106,40 @@ class Banco:
 
     # --- solicitações ---
     def criar_solicitacao(self, dados: dict, *, uid_sugerido: str, ip: str, user_agent: str,
-                          versao_aviso: str, texto_aviso: str, agora: datetime) -> int:
+                          versao_aviso: str, texto_aviso: str, agora: datetime, perfil: str | None = None) -> int:
         t = iso(agora)
         with self._con() as con:
             con.execute("INSERT OR IGNORE INTO avisos (versao, texto, registrado_em) VALUES (?,?,?)",
                         (versao_aviso, texto_aviso, t))
             cur = con.execute(
                 "INSERT INTO solicitacoes (nome, cpf, email, telefone, justificativa, ip, user_agent,"
-                " status, uid_sugerido, criado_em) VALUES (?,?,?,?,?,?,?,'aguardando_confirmacao',?,?)",
+                " status, uid_sugerido, criado_em, perfil) VALUES (?,?,?,?,?,?,?,'aguardando_confirmacao',?,?,?)",
                 (dados["nome"], dados["cpf"], dados["email"], dados["telefone"], dados["justificativa"],
-                 ip, user_agent, uid_sugerido, t))
+                 ip, user_agent, uid_sugerido, t, perfil))
             sid = cur.lastrowid
             con.execute("INSERT INTO consentimentos (solicitacao_id, versao_aviso, aceito_em, ip, user_agent)"
                         " VALUES (?,?,?,?,?)", (sid, versao_aviso, t, ip, user_agent))
         return sid
 
     def criar_convite(self, dados: dict, *, uid: str, organizacao: str, convidado_por: str,
-                      agora: datetime) -> int:
+                      agora: datetime, perfil: str | None = None) -> int:
         with self._con() as con:
             cur = con.execute(
                 "INSERT INTO solicitacoes (nome, cpf, email, telefone, justificativa, status, uid_sugerido,"
-                " organizacao, criado_em, origem, convidado_por) VALUES (?,?,?,?,'','convidado',?,?,?,'convite',?)",
+                " organizacao, criado_em, origem, convidado_por, perfil)"
+                " VALUES (?,?,?,?,'','convidado',?,?,?,'convite',?,?)",
                 (dados["nome"], dados["cpf"], dados["email"], dados["telefone"], uid, organizacao, iso(agora),
-                 convidado_por))
+                 convidado_por, perfil))
         return cur.lastrowid
 
-    def criar_convite_email(self, email: str, *, organizacao: str, convidado_por: str, agora: datetime) -> int:
+    def criar_convite_email(self, email: str, *, organizacao: str, convidado_por: str, agora: datetime,
+                            perfil: str | None = None) -> int:
         with self._con() as con:
             cur = con.execute(
                 "INSERT INTO solicitacoes (nome, cpf, email, telefone, justificativa, status, uid_sugerido,"
-                " organizacao, criado_em, origem, convidado_por)"
-                " VALUES ('','',?,'','','convidado','',?,?,'convite_email',?)",
-                (email, organizacao, iso(agora), convidado_por))
+                " organizacao, criado_em, origem, convidado_por, perfil)"
+                " VALUES ('','',?,'','','convidado','',?,?,'convite_email',?,?)",
+                (email, organizacao, iso(agora), convidado_por, perfil))
         return cur.lastrowid
 
     def expirar_convites_do_email(self, email: str, agora: datetime) -> list[int]:
@@ -156,7 +159,7 @@ class Banco:
         return row["id"] if row else None
 
     def criar_alteracao(self, dados: dict, *, uid: str, organizacao: str, consentimento: dict,
-                        aguardando: bool = False) -> int:
+                        aguardando: bool = False, perfil: str | None = None) -> int:
         """Correção de dados de uma conta existente; expira a alteração anterior ainda não decidida da conta.
         aguardando=True: e-mail novo, só vira pendente depois de confirmado."""
         t = iso(consentimento["agora"])
@@ -166,9 +169,9 @@ class Banco:
                         "AND status IN ('pendente','aguardando_confirmacao')", (uid,))
             cur = con.execute(
                 "INSERT INTO solicitacoes (nome, cpf, email, telefone, justificativa, ip, user_agent, status,"
-                " uid_sugerido, organizacao, criado_em, origem) VALUES (?,?,?,?,?,?,?,?,?,?,?,'alteracao')",
+                " uid_sugerido, organizacao, criado_em, origem, perfil) VALUES (?,?,?,?,?,?,?,?,?,?,?,'alteracao',?)",
                 (dados["nome"], dados["cpf"], dados["email"], dados["telefone"], dados["justificativa"],
-                 consentimento["ip"], consentimento["user_agent"], status, uid, organizacao, t))
+                 consentimento["ip"], consentimento["user_agent"], status, uid, organizacao, t, perfil))
             sid = cur.lastrowid
             self._inserir_consentimento(con, sid, **consentimento)
         return sid
