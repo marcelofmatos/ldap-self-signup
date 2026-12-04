@@ -105,7 +105,8 @@ flowchart LR
 | `app/servicos.py` | Contêiner de serviços injetados (`Servicos`), acessor `svc()` e `ip_cliente()`. `Servicos.enviar` orquestra o envio (renderiza com `tema.email`, envia com `correio`) |
 | `app/web/publico.py` | Boas-vindas (`/`), formulário (`/cadastro`), revisão, confirmação de e-mail, confirmação do e-mail informado pelo admin (`/confirmar-email-conta/<token>`), `/privacidade`, aceite de convite, confirmação e correção dos dados (helper `registrar_alteracao`), definir senha (com login automático), esqueci minha senha |
 | `app/web/conta.py` | Área do usuário: `/entrar`, `/sair`, `/minha-conta`, `/minha-conta/corrigir`, `/minha-conta/senha` (sessão `usuario`) |
-| `app/web/admin.py` | Login, lista/detalhe de solicitações, aprovar/rejeitar/reenviar/destravar, convidar (um a um, por e-mail e em lote)/reenviar/cancelar convite, lista de contas (busca, filtro por cliente), ficha da conta (`/admin/contas/<uid>`: dados do LDAP, solicitações e histórico com `ROTULOS_ACAO`) e reset de senha, confirmação dos dados (individuais e em lote) e informar o e-mail da conta (tela `GET/POST /admin/contas/<uid>/email`) |
+| `app/edicao.py` | Regras puras da edição da conta pelo admin (v0.16): calcula só o que mudou entre o formulário e a conta (`mudancas`), valida cliente e grupos, monta o resumo da auditoria. Sem rede |
+| `app/web/admin.py` | Login, lista/detalhe de solicitações, aprovar/rejeitar/reenviar/destravar, convidar (um a um, por e-mail e em lote)/reenviar/cancelar convite, lista de contas (busca, filtro por cliente), ficha da conta (`/admin/contas/<uid>`: dados do LDAP, solicitações e histórico com `ROTULOS_ACAO`) e reset de senha, confirmação dos dados (individuais e em lote) informar o e-mail da conta (tela `GET/POST /admin/contas/<uid>/email`) e editar a conta (`GET/POST /admin/contas/<uid>/editar`, v0.16) |
 | `app/wsgi.py` | Ponto de entrada do gunicorn: `create_app(carregar_config())` |
 
 Como o template é lido na partida, mudanças em `/template` exigem reiniciar o container.
@@ -493,6 +494,34 @@ sequenceDiagram
   S->>L: grava o mail da conta
   S->>S: apaga pendente, audita email_definido
   S->>P: redireciona para definir a senha
+```
+
+### Edição da conta pelo admin (v0.16)
+
+Pela tela `/admin/contas/<uid>/editar` (botão **Editar dados** na ficha), o admin corrige nome, CPF, telefone, e-mail,
+cliente e grupos da OU de grupos direto no LDAP, em qualquer conta (inclusive de admin). `app/edicao.py` compara o
+formulário com a conta e só o que mudou é validado e gravado. CPF/e-mail de outra conta dão 409. O `Diretorio.editar_conta`
+faz um único modify com os atributos alterados (edição só de grupos não toca nos atributos) e `definir_grupos` ajusta o
+`memberUid` grupo a grupo. Trocar o e-mail cancela a troca pendente (e invalida o token `definir_email`). Falha num grupo
+mantém o que já foi gravado e é auditada.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A as Admin
+    participant W as admin.editar_conta
+    participant E as edicao
+    participant D as Diretorio
+    participant B as Banco
+    A->>W: POST com nome, CPF, telefone, e-mail, cliente e grupos
+    W->>D: relê conta, grupos da OU, grupos da conta e clientes
+    W->>E: mudancas e grupos - só o que mudou, validado
+    W->>D: conflitos de CPF e e-mail com outras contas
+    W->>D: editar_conta - um modify só com os atributos alterados
+    W->>B: e-mail trocado cancela a troca pendente
+    W->>D: definir_grupos - memberUid grupo a grupo
+    W->>B: auditoria conta_editada - campos e grupos, sem valores
+    W-->>A: volta para a ficha com o resumo
 ```
 
 ## 4c. Área do usuário e esqueci minha senha (v0.7)

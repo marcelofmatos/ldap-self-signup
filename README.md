@@ -484,6 +484,14 @@ página, ordenadas por usuário: usuário, nome, e-mail ("sem e-mail" em destaqu
   mostra "Aguardando confirmação". E-mail já usado por outra conta é recusado (409). Um segundo pedido substitui o
   pendente e invalida o link anterior. Falha de envio não altera nada e fica no histórico (`falha_envio_email`); o
   histórico registra também `email_solicitado` e `email_definido`.
+- **Editar dados** (ficha da conta → **Editar dados**, `GET/POST /admin/contas/<uid>/editar`, v0.16): o admin corrige
+  direto no LDAP nome, CPF, telefone, e-mail, cliente (`ou`/`o`) e os grupos posix da OU de grupos (qualquer um,
+  inclusive os de administração — use com cuidado). Só o que mudou é gravado; CPF e telefone em branco removem o valor;
+  dado antigo fora do formato não impede corrigir outro campo. CPF/e-mail já usados por outra conta → 409. Vale para
+  qualquer conta, inclusive de admin (os admins são de confiança; tudo fica na auditoria). **Alterar e-mail** continua
+  disponível quando se quer que a pessoa confirme o endereço. Trocar o e-mail por aqui cancela uma troca pendente.
+  Grupos são aplicados um a um: se um falha, os anteriores ficam e a tela mostra qual falhou. Auditoria
+  `conta_editada` com os nomes dos campos e `grupos +cn -cn`, sem os valores.
 - **Reset individual:** "Enviar link de redefinição" na linha (`POST /admin/contas/<uid>/reset`), como antes.
 - **Reset em lote:** marque as contas (ou "Selecionar todas as N contas do filtro atual", que vale para todas as
   páginas) e clique em "Enviar link de redefinição às selecionadas". A tela de confirmação lista quem recebe o link e,
