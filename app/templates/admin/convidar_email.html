@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "admin/_perfil.html" import seletor_perfil %}
 {% block largura %}largo{% endblock %}
 {% block abas %}{% include "admin/_nav.html" %}{% endblock %}
 {% block conteudo %}
@@ -37,6 +38,7 @@
     <input id="organizacao_nova" name="organizacao_nova" value="{{ form.organizacao_nova }}">
     <label class="check"><input type="checkbox" name="confirmar_nova" value="sim"{% if form.confirmar_nova == 'sim' %} checked{% endif %}> Confirmo a criação do cliente novo</label>
   </div>
+  {% if perfis %}{{ seletor_perfil(perfis, form.perfil) }}{% endif %}
   {% if linhas is none %}
   <label for="emails">E-mails (um por linha, ou separados por vírgula, ponto e vírgula ou espaço)</label>
   <textarea id="emails" name="emails" rows="8" required>{{ form.emails }}</textarea>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "admin/_perfil.html" import seletor_perfil %}
 {% block largura %}largo{% endblock %}
 {% block abas %}{% include "admin/_nav.html" %}{% endblock %}
 {% block conteudo %}
@@ -54,6 +55,7 @@
     <input id="organizacao_nova" name="organizacao_nova" value="{{ form.get('organizacao_nova', '') }}">
     <label class="check"><input type="checkbox" name="confirmar_nova" value="sim"> Confirmo a criação do cliente novo</label>
   </div>
+  {% if perfis %}{{ seletor_perfil(perfis, form.get('perfil')) }}{% endif %}
   <button type="submit">Enviar convites</button>
 </form>
 {% include "admin/_cliente_novo.html" %}

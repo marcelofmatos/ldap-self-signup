@@ -449,7 +449,8 @@ def convite_aceitar(token):
     alterados = [c for c in ("nome", "cpf", "email") if dados[c] != sol[c]]
     consentimento = dict(versao_aviso=s.tema.privacidade_versao, texto_aviso=s.tema.privacidade_texto, ip=ip,
                          user_agent=ua, agora=agora, email_confirmado="email" not in alterados)
-    if not alterados:
+    # com perfis configurados, convite sem perfil válido não cria conta sozinho: o admin escolhe na aprovação
+    if not alterados and (not s.cfg.perfis or s.cfg.perfil(sol["perfil"] or "")):
         return _aceitar_sem_mudancas(s, sol, dados, token, consentimento)
 
     uid = contas.derivar_nomes(dados["nome"])["uid"] if "nome" in alterados else sol["uid_sugerido"]
@@ -512,7 +513,7 @@ def _aceitar_sem_mudancas(s, sol, dados, token, consentimento):
         return render_template("link_invalido.html"), 410
     try:
         aprovacao.criar_conta(s, sid, volta_para="convidado", uid=sol["uid_sugerido"], org=sol["organizacao"],
-                              ator="convite")
+                              ator="convite", perfil=s.cfg.perfil(sol["perfil"] or ""))
     except ErroDiretorio as e:
         log.error("falha ao criar a conta do convite %s: %s", sid, e)
         return render_template("erro_diretorio.html"), 503

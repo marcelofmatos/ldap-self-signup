@@ -1,23 +1,26 @@
 """Convites: o admin inicia o cadastro e a pessoa recebe o link para conferir os dados (spec §17)."""
 from . import tokens
+from .config import Perfil
 
 
-def criar(s, dados: dict, *, uid: str, org: str, admin: str) -> tuple[int, bool]:
+def criar(s, dados: dict, *, uid: str, org: str, admin: str, perfil: Perfil | None = None) -> tuple[int, bool]:
     """Cria o convite (substituindo o convite em aberto do mesmo CPF) e envia o link. Retorna (sid, enviado)."""
     agora = s.agora()
     anteriores = s.banco.expirar_convites_do_cpf(dados["cpf"], agora)
-    sid = s.banco.criar_convite(dados, uid=uid, organizacao=org, convidado_por=admin, agora=agora)
+    sid = s.banco.criar_convite(dados, uid=uid, organizacao=org, convidado_por=admin, agora=agora,
+                                 perfil=perfil.id if perfil else None)
     for anterior in anteriores:
         s.banco.auditar(admin, "convite_cancelado", f"sol:{anterior}", f"substituído pelo convite #{sid}", agora)
     s.banco.auditar(admin, "convite_criado", f"sol:{sid}", f"uid={uid} org={org}", agora)
     return sid, enviar(s, sid, admin)
 
 
-def criar_por_email(s, email: str, *, org: str, admin: str) -> tuple[int, bool]:
+def criar_por_email(s, email: str, *, org: str, admin: str, perfil: Perfil | None = None) -> tuple[int, bool]:
     """Convite só com o e-mail (spec §23): a pessoa preenche o resto. Substitui o convite em aberto do mesmo e-mail."""
     agora = s.agora()
     anteriores = s.banco.expirar_convites_do_email(email, agora)
-    sid = s.banco.criar_convite_email(email, organizacao=org, convidado_por=admin, agora=agora)
+    sid = s.banco.criar_convite_email(email, organizacao=org, convidado_por=admin, agora=agora,
+                                       perfil=perfil.id if perfil else None)
     for anterior in anteriores:
         s.banco.auditar(admin, "convite_cancelado", f"sol:{anterior}", f"substituído pelo convite #{sid}", agora)
     s.banco.auditar(admin, "convite_criado", f"sol:{sid}", f"email={email} org={org}", agora)

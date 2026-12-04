@@ -1,0 +1,7 @@
+{% macro seletor_perfil(perfis, escolhido) %}
+  <label for="perfil">Vínculo</label>
+  <select id="perfil" name="perfil" required>
+    <option value="">Escolha o vínculo…</option>
+    {% for p in perfis %}<option value="{{ p.id }}"{% if p.id == escolhido %} selected{% endif %}>{{ p.rotulo }}</option>{% endfor %}
+  </select>
+{% endmacro %}

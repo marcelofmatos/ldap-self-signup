@@ -738,7 +738,7 @@ def confirmacao_lote():
     return _executar_lote(ACOES_LOTE["confirmacao"], _enviar_confirmacao)
 
 
-CAMPOS_CONVITE = ("nome", "cpf", "email", "telefone", "uid", "organizacao", "organizacao_nova")
+CAMPOS_CONVITE = ("nome", "cpf", "email", "telefone", "uid", "organizacao", "organizacao_nova", "perfil")
 
 
 @bp.route("/convidar", methods=["GET", "POST"])
@@ -752,7 +752,7 @@ def convidar():
     form = {c: request.form.get(c, "") for c in CAMPOS_CONVITE}
 
     def pagina(erros: dict, status: int, conflitos=SEM_CONFLITOS):
-        return render_template("admin/convidar.html", form=form, erros=erros, orgs=orgs,
+        return render_template("admin/convidar.html", form=form, erros=erros, orgs=orgs, perfis=s.cfg.perfis,
                                conflitos=conflitos), status
 
     if request.method == "GET":
@@ -769,6 +769,10 @@ def convidar():
         org = _org_escolhida(orgs)
     except contas.DadosInvalidos as e:
         erros["organizacao"] = str(e)
+    try:
+        perfil = _perfil_escolhido()
+    except contas.DadosInvalidos as e:
+        erros["perfil"] = str(e)
     if erros:
         return pagina(erros, 400)
     try:
@@ -783,7 +787,7 @@ def convidar():
     if (conflitos["cpf"] or conflitos["mail"]) and request.form.get("confirmar_outra_pessoa") != "sim":
         return pagina({"geral": "Já existe conta com este CPF ou e-mail. Confirme que é outra pessoa."}, 409,
                       conflitos)
-    sid, enviado = convites.criar(s, dados, uid=uid, org=org, admin=admin)
+    sid, enviado = convites.criar(s, dados, uid=uid, org=org, admin=admin, perfil=perfil)
     flash(f"Convite enviado para {dados['email']}." if enviado
           else "Convite criado, mas o e-mail não foi enviado: reenvie.")
     return redirect(url_for("admin.detalhe", sid=sid))
@@ -825,10 +829,11 @@ def convidar_por_email():
         orgs = s.diretorio.organizacoes()
     except ErroDiretorio as e:
         return _ldap_fora(e)
-    form = {c: request.form.get(c, "") for c in ("emails", "organizacao", "organizacao_nova", "confirmar_nova")}
+    form = {c: request.form.get(c, "") for c in ("emails", "organizacao", "organizacao_nova", "confirmar_nova", "perfil")}
 
     def pagina(status=200, erro=None, linhas=None):
-        return render_template("admin/convidar_email.html", form=form, orgs=orgs, erro=erro, linhas=linhas,
+        return render_template("admin/convidar_email.html", form=form, orgs=orgs, perfis=s.cfg.perfis, erro=erro,
+                               linhas=linhas,
                                resultados=None, cliente="", contagem=None), status
 
     if request.method == "GET":
@@ -846,6 +851,7 @@ def convidar_por_email():
         return pagina(400, "Informe ao menos um e-mail.")
     try:
         org = _org_escolhida(orgs)
+        perfil = _perfil_escolhido()
         linhas = _previa_emails(s, textos)
     except contas.DadosInvalidos as e:
         return pagina(400, str(e))
@@ -862,7 +868,7 @@ def convidar_por_email():
         if linha["motivo"] is not None:
             resultados.append({**linha, "resultado": "pulado", "sid": None, "cliente": org})
             continue
-        sid, enviado = convites.criar_por_email(s, linha["email"], org=org, admin=admin)
+        sid, enviado = convites.criar_por_email(s, linha["email"], org=org, admin=admin, perfil=perfil)
         resultados.append({**linha, "resultado": "enviado" if enviado else "falha de envio", "sid": sid,
                            "cliente": org})
     # POST/redirect/get: o resultado fica numa linha de `lotes`; recarregar a página só o lê de novo
@@ -877,8 +883,8 @@ def convidar_por_email_resultado(rid):
     resultados = s.banco.obter_lote(rid, session["admin"], s.agora() - LOTE_TTL)
     if not resultados:
         return render_template("admin/lote.html", erro="Este resultado expirou."), 410
-    form = dict.fromkeys(("emails", "organizacao", "organizacao_nova", "confirmar_nova"), "")
-    return render_template("admin/convidar_email.html", form=form, orgs=[], erro=None, linhas=None,
+    form = dict.fromkeys(("emails", "organizacao", "organizacao_nova", "confirmar_nova", "perfil"), "")
+    return render_template("admin/convidar_email.html", form=form, orgs=[], perfis=(), erro=None, linhas=None,
                            resultados=resultados, cliente=resultados[0]["cliente"],
                            contagem=_contagem(resultados))
 
@@ -955,13 +961,15 @@ def lote_previa(lid):
         return _ldap_fora(e)
 
     def pagina(erro: str | None = None, status: int = 200):
-        return render_template("admin/lote_previa.html", lid=lid, itens=itens, orgs=orgs, form=request.form,
+        return render_template("admin/lote_previa.html", lid=lid, itens=itens, orgs=orgs, perfis=s.cfg.perfis,
+                               form=request.form,
                                marcadas=marcadas if post else None, erro=erro), status
 
     if not post:
         return pagina()
     try:
         org = _org_escolhida(orgs)
+        perfil = _perfil_escolhido()
     except contas.DadosInvalidos as e:
         return pagina(str(e), 400)
     if not marcadas:
@@ -978,7 +986,7 @@ def lote_previa(lid):
         if motivo:
             resultados.append({**item, "resultado": "bloqueado", "motivo": motivo})
             continue
-        sid, enviado = convites.criar(s, item["dados"], uid=item["uid"], org=org, admin=admin)
+        sid, enviado = convites.criar(s, item["dados"], uid=item["uid"], org=org, admin=admin, perfil=perfil)
         resultados.append({**item, "sid": sid, "resultado": "enviado" if enviado else "falha de envio"})
     contagem = {r: sum(x["resultado"] == r for x in resultados) for r in ("enviado", "falha de envio", "bloqueado")}
     s.banco.auditar(admin, "lote_enviado", f"lote:{lid}", f"enviados={contagem['enviado']} "

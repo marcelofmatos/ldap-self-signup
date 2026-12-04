@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "admin/_perfil.html" import seletor_perfil %}
 {% block largura %}largo{% endblock %}
 {% block abas %}{% include "admin/_nav.html" %}{% endblock %}
 {% block conteudo %}
@@ -31,13 +32,6 @@
     <input id="organizacao_nova{{ sufixo }}" name="organizacao_nova" value="{{ nova }}">
     <label class="check"><input type="checkbox" name="confirmar_nova" value="sim"> Confirmo a criação do cliente novo</label>
   </div>
-{% endmacro %}
-{% macro seletor_perfil(perfis, escolhido) %}
-  <label for="perfil">Vínculo</label>
-  <select id="perfil" name="perfil" required>
-    <option value="">Escolha o vínculo…</option>
-    {% for p in perfis %}<option value="{{ p.id }}"{% if p.id == escolhido %} selected{% endif %}>{{ p.rotulo }}</option>{% endfor %}
-  </select>
 {% endmacro %}
 <h1>Solicitação <span class="id-badge">#{{ sol.id }}</span> <span class="pill st-{{ sol.status }}">{{ rotulos.get(sol.status, sol.status) }}</span></h1>
 {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}

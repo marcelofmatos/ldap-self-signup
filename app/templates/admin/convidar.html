@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "admin/_perfil.html" import seletor_perfil %}
 {% block largura %}largo{% endblock %}
 {% block abas %}{% include "admin/_nav.html" %}{% endblock %}
 {% block conteudo %}
@@ -40,6 +41,8 @@
     <label class="check"><input type="checkbox" name="confirmar_nova" value="sim"> Confirmo a criação do cliente novo</label>
   </div>
   {% if erros.organizacao %}<p class="erro">{{ erros.organizacao }}</p>{% endif %}
+  {% if perfis %}{{ seletor_perfil(perfis, form.get('perfil')) }}{% endif %}
+  {% if erros.perfil %}<p class="erro">{{ erros.perfil }}</p>{% endif %}
   {% if conflitos.cpf or conflitos.mail %}
   <label class="check"><input type="checkbox" name="confirmar_outra_pessoa" value="sim"> Confirmo que é outra pessoa</label>
   {% endif %}
