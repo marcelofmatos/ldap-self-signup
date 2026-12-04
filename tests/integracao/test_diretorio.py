@@ -292,9 +292,6 @@ def test_atualizar_dados_com_org_troca_ou_e_o(ldap):
                       telefone="+5511912345678", org="CLIENTE-B")
     e = _entrada(ldap.con, "mariasouza")
     assert e["ou"] == ["CLIENTE-B"] and e["o"] == ["CLIENTE-B"]
-    Diretorio(ldap.cfg).editar_conta("antigo", telefone="", cpf="")  # repetir não dá erro
-    e = _entrada(ldap.con, "antigo")
-    assert "description" not in e and "telephoneNumber" not in e
 
 
 def test_atualizar_dados_sem_org_mantem_ou(ldap):
@@ -318,7 +315,6 @@ def test_atualizar_dados_com_org_nao_mexe_em_grupo_nem_senha(ldap):
     assert "mariasouza" in _membros(ldap.con)
 
 
-
 def test_editar_conta_so_mexe_no_pedido(ldap):
     ldap.con.modify(f"uid=antigo,{USERS}", {"description": [(MODIFY_REPLACE, ["Bolsista", "CPF: 11144477735"])],
                                             "telephoneNumber": [(MODIFY_REPLACE, ["+5595991112222"])]})
@@ -337,6 +333,9 @@ def test_editar_conta_remove_cpf_e_telefone_e_troca_mail_e_cliente(ldap):
     e = _entrada(ldap.con, "antigo")
     assert "description" not in e and "telephoneNumber" not in e
     assert e["mail"] == ["novo@teste.local"] and e["ou"] == ["CLIENTE-B"] and e["o"] == ["CLIENTE-B"]
+    Diretorio(ldap.cfg).editar_conta("antigo", telefone="", cpf="")  # repetir não dá erro
+    e = _entrada(ldap.con, "antigo")
+    assert "description" not in e and "telephoneNumber" not in e
 
 
 def test_editar_conta_inexistente(ldap):
