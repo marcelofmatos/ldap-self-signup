@@ -11,7 +11,7 @@ def _pacote(html: str) -> str:
 
 
 def _solicitar(amb, form=FORM, consentir=True):
-    if len(amb.cfg.perfis) >= 2:
+    if amb.cfg.escolhe_perfil:
         form = {"perfil": amb.cfg.perfis[0].id, **form}
     r = amb.client.post("/cadastro", data=form)
     assert r.status_code == 200, r.text
@@ -237,18 +237,6 @@ def test_inicio_tem_atalhos_em_badge(amb):
 
 # --- perfis de cadastro (campo Vínculo) ---
 
-def _amb_um_perfil(tmp_path):
-    from types import SimpleNamespace
-
-    from app import create_app
-    from app.config import Perfil
-    from tests.fakes import FakeCorreio, FakeDiretorio, Relogio, config_teste, template_teste
-    template_teste(tmp_path)
-    cfg = config_teste(tmp_path, perfis=(Perfil("equipe", "Equipe", "ou=Equipe,dc=exemplo,dc=org", ()),))
-    app = create_app(cfg, diretorio=FakeDiretorio(), correio=FakeCorreio(), relogio=Relogio(), testing=True)
-    return SimpleNamespace(app=app, client=app.test_client(), banco=app.extensions["signup"].banco)
-
-
 def _perfil_gravado(amb):
     [sol] = amb.banco.buscar("", "aguardando_confirmacao", 1)
     return sol["perfil"]
@@ -296,8 +284,8 @@ def test_dois_perfis_valido_revisao_e_confirmacao(amb_perfis):
     assert _perfil_gravado(amb_perfis) == "cliente"
 
 
-def test_um_perfil_e_implicito(tmp_path):
-    amb = _amb_um_perfil(tmp_path)
+def test_um_perfil_e_implicito(amb_um_perfil):
+    amb = amb_um_perfil
     assert 'name="perfil"' not in amb.client.get("/cadastro").text
     r = amb.client.post("/cadastro", data=FORM)
     assert r.status_code == 200 and "Vínculo" not in r.text
@@ -306,9 +294,9 @@ def test_um_perfil_e_implicito(tmp_path):
 
 
 def test_perfil_removido_entre_revisao_e_confirmacao(amb_perfis):
-    r = amb_perfis.client.post("/cadastro", data={**FORM, "perfil": "cliente"})
-    sinal = amb_perfis.app.extensions["signup"]
-    object.__setattr__(sinal.cfg, "perfis", sinal.cfg.perfis[:1])
-    r = amb_perfis.client.post("/confirmar", data={"pacote": _pacote(r.text), "consentimento": "sim"})
+    revisao = amb_perfis.client.post("/cadastro", data={**FORM, "perfil": "cliente"})
+    cfg = amb_perfis.app.extensions["signup"].cfg
+    object.__setattr__(cfg, "perfis", cfg.perfis[:1])  # Config é frozen: simula "cliente" removido da config
+    r = amb_perfis.client.post("/confirmar", data={"pacote": _pacote(revisao.text), "consentimento": "sim"})
     assert r.status_code == 400 and "expirou" in r.text
     assert amb_perfis.banco.buscar("", "aguardando_confirmacao", 1) == []

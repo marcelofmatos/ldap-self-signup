@@ -21,15 +21,21 @@ def _serializador() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(svc().cfg.secret_key, salt="revisao")
 
 
+def _formulario(form, erros, status=200):
+    cfg = svc().cfg
+    return render_template("formulario.html", form=form, erros=erros, perfis=cfg.perfis,
+                           escolhe_perfil=cfg.escolhe_perfil), status
+
+
 def _revisao_expirada():
-    return render_template("formulario.html", form={}, perfis=svc().cfg.perfis,
-                           erros={"geral": "A revisão expirou. Preencha novamente."}), 400
+    return _formulario({}, {"geral": "A revisão expirou. Preencha novamente."}, 400)
 
 
 def _revisao(dados, pacote, erro=None, status=200):
-    perfil = svc().cfg.perfil(dados.get("perfil"))
+    cfg = svc().cfg
+    perfil = cfg.perfil(dados.get("perfil"))
     return render_template("revisao.html", dados=dados, pacote=pacote,
-                           vinculo=perfil.rotulo if perfil and len(svc().cfg.perfis) >= 2 else None,
+                           vinculo=perfil.rotulo if perfil and cfg.escolhe_perfil else None,
                            privacidade=svc().tema.privacidade_html, erro=erro), status
 
 
@@ -40,7 +46,7 @@ def inicio():
 
 @bp.get("/cadastro")
 def formulario():
-    return render_template("formulario.html", form={}, erros={}, perfis=svc().cfg.perfis)
+    return _formulario({}, {})
 
 
 MSG_ESQUECI = "Se o e-mail estiver cadastrado, enviamos um link para definir uma nova senha."
@@ -108,14 +114,14 @@ def revisar():
     form = {c: request.form.get(c, "") for c in CAMPOS}
     dados, erros = contas.validar_formulario(form)
     perfis = s.cfg.perfis
-    if len(perfis) >= 2:
+    if s.cfg.escolhe_perfil:
         form["perfil"] = request.form.get("perfil", "")
         if s.cfg.perfil(form["perfil"]) is None:
             erros["perfil"] = "Escolha o vínculo."
     if erros:
-        return render_template("formulario.html", form=form, erros=erros, perfis=perfis), 400
+        return _formulario(form, erros, 400)
     if perfis:
-        dados["perfil"] = form["perfil"] if len(perfis) >= 2 else perfis[0].id
+        dados["perfil"] = form["perfil"] if s.cfg.escolhe_perfil else perfis[0].id
     return _revisao(dados, _serializador().dumps(dados))
 
 

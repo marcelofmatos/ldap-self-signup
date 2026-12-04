@@ -70,6 +70,11 @@ class Config:
     def perfil(self, id: str) -> Perfil | None:
         return next((p for p in self.perfis if p.id == id), None)
 
+    @property
+    def escolhe_perfil(self) -> bool:
+        """Com 2 ou mais perfis o usuário escolhe o vínculo no formulário (com 1 é implícito)."""
+        return len(self.perfis) >= 2
+
 
 LDAP_CONFIG_PADRAO = Path("/config/ldap.toml")
 

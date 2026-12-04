@@ -12,7 +12,7 @@
   <input id="{{ campo }}" name="{{ campo }}" type="{{ tipo }}" value="{{ form.get(campo, '') }}" required>
   {% if erros[campo] %}<p class="erro">{{ erros[campo] }}</p>{% endif %}
   {% endfor %}
-  {% if perfis|length >= 2 %}
+  {% if escolhe_perfil %}
   <label for="perfil">Vínculo</label>
   <select id="perfil" name="perfil" required>
     <option value="">Escolha o vínculo…</option>

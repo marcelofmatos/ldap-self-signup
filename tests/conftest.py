@@ -29,3 +29,14 @@ def amb_perfis(tmp_path):
     app = create_app(cfg, diretorio=d, correio=c, relogio=r, testing=True)
     return SimpleNamespace(app=app, client=app.test_client(), dir=d, correio=c, relogio=r,
                            banco=app.extensions["signup"].banco, cfg=cfg)
+
+
+@pytest.fixture
+def amb_um_perfil(tmp_path):
+    """Como `amb`, com um único perfil de cadastro (implícito, sem escolha no formulário)."""
+    template_teste(tmp_path)
+    cfg = config_teste(tmp_path, perfis=(Perfil("equipe", "Equipe", "ou=Equipe,dc=exemplo,dc=org", ()),))
+    d, c, r = FakeDiretorio(), FakeCorreio(), Relogio()
+    app = create_app(cfg, diretorio=d, correio=c, relogio=r, testing=True)
+    return SimpleNamespace(app=app, client=app.test_client(), dir=d, correio=c, relogio=r,
+                           banco=app.extensions["signup"].banco, cfg=cfg)
