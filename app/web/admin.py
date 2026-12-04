@@ -6,7 +6,7 @@ from datetime import timedelta
 from markupsafe import Markup
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
 
-from .. import aprovacao, contas, convites, lote, tokens
+from .. import aprovacao, contas, convites, edicao, lote, tokens
 from ..banco import iso
 from ..config import Perfil
 from ..diretorio import ErroDiretorio
@@ -240,13 +240,7 @@ def _enviar_link(s, modelo: str, uid: str, email: str, nome: str, agora, ou: str
 
 def _org_escolhida(orgs: list[str]) -> str:
     """Cliente do formulário: um da lista ou um novo (exige confirmação). Levanta contas.DadosInvalidos."""
-    org = request.form.get("organizacao", "")
-    if org == "__nova__" or org not in orgs:
-        if request.form.get("confirmar_nova") != "sim":
-            raise contas.DadosInvalidos("Confirme a criação do cliente novo.")
-        if org == "__nova__":
-            org = request.form.get("organizacao_nova", "")
-    return contas.validar_org(org)
+    return edicao.escolher_org(request.form, orgs)
 
 
 def _perfil_escolhido() -> Perfil | None:
