@@ -3,6 +3,10 @@ from . import tokens
 from .config import Perfil
 
 
+def _sufixo(perfil: Perfil | None) -> str:
+    return f" perfil={perfil.id}" if perfil else ""
+
+
 def criar(s, dados: dict, *, uid: str, org: str, admin: str, perfil: Perfil | None = None) -> tuple[int, bool]:
     """Cria o convite (substituindo o convite em aberto do mesmo CPF) e envia o link. Retorna (sid, enviado)."""
     agora = s.agora()
@@ -11,7 +15,7 @@ def criar(s, dados: dict, *, uid: str, org: str, admin: str, perfil: Perfil | No
                                  perfil=perfil.id if perfil else None)
     for anterior in anteriores:
         s.banco.auditar(admin, "convite_cancelado", f"sol:{anterior}", f"substituído pelo convite #{sid}", agora)
-    s.banco.auditar(admin, "convite_criado", f"sol:{sid}", f"uid={uid} org={org}", agora)
+    s.banco.auditar(admin, "convite_criado", f"sol:{sid}", f"uid={uid} org={org}{_sufixo(perfil)}", agora)
     return sid, enviar(s, sid, admin)
 
 
@@ -23,7 +27,7 @@ def criar_por_email(s, email: str, *, org: str, admin: str, perfil: Perfil | Non
                                        perfil=perfil.id if perfil else None)
     for anterior in anteriores:
         s.banco.auditar(admin, "convite_cancelado", f"sol:{anterior}", f"substituído pelo convite #{sid}", agora)
-    s.banco.auditar(admin, "convite_criado", f"sol:{sid}", f"email={email} org={org}", agora)
+    s.banco.auditar(admin, "convite_criado", f"sol:{sid}", f"email={email} org={org}{_sufixo(perfil)}", agora)
     return sid, enviar(s, sid, admin)
 
 

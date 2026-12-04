@@ -156,6 +156,8 @@ def test_aceite_com_perfil_que_saiu_da_config_vai_para_aprovacao(adm_perfis):
     assert r.status_code == 200 and "joanalima" not in adm_perfis.dir.contas
     sol = adm_perfis.banco.obter(1)
     assert sol["status"] == "pendente" and sol["perfil"] == "antigo"
+    assert ("convite", "convite_alterado", "campos: perfil indisponível; uid do convite: joanalima") in [
+        (h["ator"], h["acao"], h["detalhe"]) for h in adm_perfis.banco.historico(1)]
 
 
 def test_aceite_sem_perfil_guardado_vai_para_aprovacao(adm_perfis):
@@ -173,3 +175,21 @@ def test_aceite_com_mudancas_mantem_o_perfil_e_o_admin_aprova_com_ele(adm_perfis
     _login(adm_perfis)
     html = adm_perfis.client.get("/admin/solicitacao/1").text
     assert re.search(r'<option value="cliente" selected>', html)
+
+
+def _criado(amb, sid):
+    return [h["detalhe"] for h in amb.banco.historico(sid) if h["acao"] == "convite_criado"]
+
+
+def test_auditoria_do_convite_inclui_o_perfil(adm_perfis):
+    adm_perfis.client.post("/admin/convidar", data={**CONVITE, "perfil": "equipe"})
+    _convidar_email(adm_perfis, perfil="cliente")
+    assert _criado(adm_perfis, 1) == ["uid=joanalima org=CLIENTE-A perfil=equipe"]
+    assert _criado(adm_perfis, 2) == ["email=a@x.org org=CLIENTE-A perfil=cliente"]
+
+
+def test_auditoria_do_convite_sem_perfis_nao_muda(adm):
+    adm.client.post("/admin/convidar", data=CONVITE)
+    _convidar_email(adm)
+    assert _criado(adm, 1) == ["uid=joanalima org=CLIENTE-A"]
+    assert _criado(adm, 2) == ["email=a@x.org org=CLIENTE-A"]

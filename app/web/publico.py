@@ -450,7 +450,7 @@ def convite_aceitar(token):
     consentimento = dict(versao_aviso=s.tema.privacidade_versao, texto_aviso=s.tema.privacidade_texto, ip=ip,
                          user_agent=ua, agora=agora, email_confirmado="email" not in alterados)
     # com perfis configurados, convite sem perfil válido não cria conta sozinho: o admin escolhe na aprovação
-    if not alterados and (not s.cfg.perfis or s.cfg.perfil(sol["perfil"] or "")):
+    if not alterados and (not s.cfg.perfis or s.cfg.perfil(sol["perfil"])):
         return _aceitar_sem_mudancas(s, sol, dados, token, consentimento)
 
     uid = contas.derivar_nomes(dados["nome"])["uid"] if "nome" in alterados else sol["uid_sugerido"]
@@ -470,8 +470,9 @@ def convite_aceitar(token):
     tokens.consumir(s.banco, token, tokens.CONVITE, agora)
     if status == "pendente":  # com e-mail novo, quem encerra o anterior é a confirmação do e-mail
         s.banco.expirar_anteriores(dados["cpf"], dados["email"], sid)
+    campos = ", ".join(alterados) or "perfil indisponível"
     s.banco.auditar("convite", "convite_alterado", f"sol:{sid}",
-                    f"campos: {', '.join(alterados)}; uid do convite: {sol['uid_sugerido']}", agora)
+                    f"campos: {campos}; uid do convite: {sol['uid_sugerido']}", agora)
     if status == "aguardando_confirmacao":
         return render_template("enviado.html")
     s.enviar("nova_solicitacao", s.cfg.admin_notify_email, nome=dados["nome"], email=dados["email"],
@@ -513,7 +514,7 @@ def _aceitar_sem_mudancas(s, sol, dados, token, consentimento):
         return render_template("link_invalido.html"), 410
     try:
         aprovacao.criar_conta(s, sid, volta_para="convidado", uid=sol["uid_sugerido"], org=sol["organizacao"],
-                              ator="convite", perfil=s.cfg.perfil(sol["perfil"] or ""))
+                              ator="convite", perfil=s.cfg.perfil(sol["perfil"]))
     except ErroDiretorio as e:
         log.error("falha ao criar a conta do convite %s: %s", sid, e)
         return render_template("erro_diretorio.html"), 503

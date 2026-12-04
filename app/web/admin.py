@@ -204,7 +204,7 @@ def _detalhe(sol: dict, erro: str | None = None, status: int = 200):
         e.update(alterados=contas.campos_alterados(e["conta"], sol), email_novo=_email_novo(e["conta"], sol))
     oferecidas = [e for e in existentes if not e["admin"]]
     cliente_existente = sol["organizacao"] or (oferecidas[0]["conta"]["ou"] if oferecidas else "")
-    perfil_escolhido = sol["perfil"] if s.cfg.perfil(sol["perfil"] or "") else ""
+    perfil_escolhido = sol["perfil"] if s.cfg.perfil(sol["perfil"]) else ""
     return render_template("admin/detalhe.html", sol=sol, org_nova=org_nova, perfis=s.cfg.perfis,
                            rotulos_perfis=_rotulos_perfis(s),
                            perfil_escolhido=perfil_escolhido, conflitos=conflitos, orgs=orgs, atual=atual,
@@ -833,8 +833,7 @@ def convidar_por_email():
 
     def pagina(status=200, erro=None, linhas=None):
         return render_template("admin/convidar_email.html", form=form, orgs=orgs, perfis=s.cfg.perfis, erro=erro,
-                               linhas=linhas,
-                               resultados=None, cliente="", contagem=None), status
+                               linhas=linhas, resultados=None, cliente="", contagem=None), status
 
     if request.method == "GET":
         return pagina()
@@ -962,8 +961,7 @@ def lote_previa(lid):
 
     def pagina(erro: str | None = None, status: int = 200):
         return render_template("admin/lote_previa.html", lid=lid, itens=itens, orgs=orgs, perfis=s.cfg.perfis,
-                               form=request.form,
-                               marcadas=marcadas if post else None, erro=erro), status
+                               form=request.form, marcadas=marcadas if post else None, erro=erro), status
 
     if not post:
         return pagina()
